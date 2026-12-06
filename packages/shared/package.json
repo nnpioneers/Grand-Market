@@ -14,7 +14,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
-    "test": "tsx --test src/utils/money.test.ts"
+    "test": "tsx --test src/utils/money.test.ts src/utils/phone.test.ts"
   },
   "dependencies": {
     "decimal.js": "^10.4.3",
