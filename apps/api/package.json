@@ -8,7 +8,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src prisma",
-    "test": "cross-env NODE_ENV=test tsx --test src/modules/health/health.test.ts src/utils/password.test.ts src/utils/tokens.test.ts",
+    "test": "cross-env NODE_ENV=test tsx --test src/modules/health/health.test.ts src/utils/password.test.ts src/utils/tokens.test.ts src/modules/auth/auth.integration.test.ts",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

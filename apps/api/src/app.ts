@@ -9,10 +9,14 @@ import { env } from './config/env';
 import { logger } from './config/logger';
 import { errorHandler } from './middlewares/error-handler';
 import { notFoundHandler } from './middlewares/not-found';
+import { createAuthRouter } from './modules/auth/auth.routes';
+import type { OtpProvider } from './modules/auth/otp.provider';
 import { createHealthRouter, type DatabaseHealthCheck } from './modules/health/health.routes';
 
 export interface CreateAppOptions {
   checkDatabase?: DatabaseHealthCheck;
+  otpProvider?: OtpProvider;
+  authRateLimitMax?: number;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -47,6 +51,13 @@ export function createApp(options: CreateAppOptions = {}) {
   );
 
   app.use('/api/v1/health', createHealthRouter(options.checkDatabase));
+  app.use(
+    '/api/v1/auth',
+    createAuthRouter({
+      otpProvider: options.otpProvider,
+      authRateLimitMax: options.authRateLimitMax,
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);

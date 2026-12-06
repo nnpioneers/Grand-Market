@@ -1,4 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import 'dotenv/config';
+import { PrismaClient, UserRole } from '@prisma/client';
+import { hashPassword } from '../src/utils/password';
 
 const prisma = new PrismaClient();
 
@@ -103,6 +105,45 @@ async function main() {
       update: {},
       create: { name },
     });
+  }
+
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD?.trim();
+  if (
+    adminEmail &&
+    adminPassword &&
+    adminPassword.length >= 8 &&
+    !adminPassword.startsWith('CHANGE_ME')
+  ) {
+    const existingAdmin = await prisma.user.findUnique({
+      where: { email: adminEmail },
+      select: { id: true },
+    });
+
+    if (!existingAdmin) {
+      const passwordHash = await hashPassword(adminPassword);
+      await prisma.user.create({
+        data: {
+          email: adminEmail,
+          fullName: 'Grand Market Administrator',
+          passwordHash,
+          role: UserRole.ADMIN,
+          isActive: true,
+          emailVerifiedAt: new Date(),
+          employeeProfile: {
+            create: {
+              employeeCode: 'ADMIN-001',
+              designation: 'Store Administrator',
+            },
+          },
+        },
+      });
+      console.log(`Seeded initial ADMIN account: ${adminEmail}`);
+    } else {
+      console.log(`Initial ADMIN account already present: ${adminEmail}`);
+    }
+  } else {
+    console.log('Skipped initial ADMIN seed (SEED_ADMIN_PASSWORD not configured).');
   }
 
   console.log('Seeded StoreSetting, 6 bilingual Categories, and 6 ExpenseCategories.');
