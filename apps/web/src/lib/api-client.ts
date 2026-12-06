@@ -1,6 +1,9 @@
+import type { PaginationMetaDto } from '@grand-market/shared';
+
 export interface ApiEnvelope<T> {
   success: boolean;
   data?: T;
+  meta?: PaginationMetaDto;
   error?: {
     code: string;
     message: string;
@@ -59,6 +62,18 @@ export async function apiFetch<T>(
     headers,
   });
 
-  const body = (await res.json()) as ApiEnvelope<T>;
+  const text = await res.text();
+  let body: ApiEnvelope<T>;
+  try {
+    body = JSON.parse(text) as ApiEnvelope<T>;
+  } catch {
+    body = {
+      success: false,
+      error: {
+        code: 'INVALID_RESPONSE',
+        message: res.ok ? 'Unexpected response format' : `Request failed (${res.status})`,
+      },
+    };
+  }
   return { status: res.status, body };
 }

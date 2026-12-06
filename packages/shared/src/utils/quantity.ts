@@ -66,3 +66,43 @@ export function validateProductQuantity(input: QuantityValidationInput): Quantit
     normalizedQty: toQtyString(qty),
   };
 }
+
+/**
+ * Formats a product quantity with exact Decimal.js precision without silently
+ * rounding unexpected fractional values on packaged items.
+ * - Packaged (allowDecimalQty = false): exact integers render without decimals (e.g. "12");
+ *   any unexpected non-integer preserves its exact digits rather than rounding.
+ * - Loose-weight (allowDecimalQty = true): renders at least 3 decimal places (e.g. "1.500"),
+ *   or exact decimal representation if more than 3 places are present.
+ */
+export function formatProductQuantity(value: DecimalInput, allowDecimalQty = true): string {
+  const qty = toDecimal(value);
+
+  if (!allowDecimalQty) {
+    if (qty.isInteger()) {
+      return qty.toFixed(0);
+    }
+    return qty.toString();
+  }
+
+  if (qty.decimalPlaces() <= 3) {
+    return qty.toFixed(3);
+  }
+  return qty.toString();
+}
+
+/**
+ * Formats a signed stock delta with explicit '+' prefix for positive adjustments
+ * and exact Decimal formatting.
+ */
+export function formatSignedQuantityDelta(value: DecimalInput, allowDecimalQty = true): string {
+  const qty = toDecimal(value);
+  const formatted = formatProductQuantity(qty.abs(), allowDecimalQty);
+  if (qty.isPositive() && !qty.isZero()) {
+    return `+${formatted}`;
+  }
+  if (qty.isNegative()) {
+    return `-${formatted}`;
+  }
+  return formatted;
+}

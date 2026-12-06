@@ -1,4 +1,4 @@
-import type { BatchStatus, InventoryMovementType } from './enums';
+import type { BatchStatus, InventoryMovementType, UnitType } from './enums';
 
 export interface ProductBatchDto {
   id: string;
@@ -9,6 +9,8 @@ export interface ProductBatchDto {
     nameEn: string;
     nameTa: string;
     unitLabel: string;
+    unitType?: UnitType;
+    allowDecimalQty?: boolean;
   };
   batchNumber: string;
   mfgDate: string | null;
@@ -30,6 +32,9 @@ export interface InventoryMovementDto {
     sku: string;
     nameEn: string;
     nameTa: string;
+    unitLabel?: string;
+    unitType?: UnitType;
+    allowDecimalQty?: boolean;
   };
   batchId: string | null;
   batch?: {
@@ -53,6 +58,9 @@ export interface LowStockProductAlertDto {
   nameEn: string;
   nameTa: string;
   unitLabel: string;
+  unitType?: UnitType;
+  allowDecimalQty?: boolean;
+  trackBatches?: boolean;
   stockQty: string;
   lowStockThreshold: string;
 }
@@ -69,4 +77,3 @@ export interface ExpirySweepResultDto {
   totalUnitsWrittenOff: string;
   affectedProductIds: string[];
 }
-

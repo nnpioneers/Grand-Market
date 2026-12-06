@@ -13,7 +13,7 @@
     "build": "npm run build --workspace=@grand-market/shared && npm run build --workspace=@grand-market/api && npm run build --workspace=@grand-market/web",
     "typecheck": "npm run typecheck --workspace=@grand-market/shared && npm run typecheck --workspace=@grand-market/api && npm run typecheck --workspace=@grand-market/web",
     "lint": "npm run lint --workspace=@grand-market/shared && npm run lint --workspace=@grand-market/api && npm run lint --workspace=@grand-market/web",
-    "test": "npm run test --workspace=@grand-market/shared && npm run test --workspace=@grand-market/api",
+    "test": "npm run test --workspace=@grand-market/shared && npm run test --workspace=@grand-market/api && npm run test --workspace=@grand-market/web",
     "format": "prettier --write \"apps/**/*.{ts,tsx,js,json,css,md}\" \"packages/**/*.{ts,tsx,json,md}\" \"docs/**/*.md\"",
     "format:check": "prettier --check \"apps/**/*.{ts,tsx,js,json,css,md}\" \"packages/**/*.{ts,tsx,json,md}\" \"docs/**/*.md\""
   },

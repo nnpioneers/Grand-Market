@@ -37,6 +37,7 @@ export const receiveBatchSchema = z
       .max(80)
       .regex(/^[A-Za-z0-9._-]+$/, 'Batch number may only contain letters, numbers, ., _, -'),
     mfgDate: optionalIsoDateSchema,
+    receivedDate: optionalIsoDateSchema,
     expiryDate: optionalIsoDateSchema,
     costPrice: decimalStringSchema('Batch cost price'),
     initialQty: positiveQtySchema('Initial quantity'),
@@ -125,4 +126,3 @@ export const movementQuerySchema = paginationQuerySchema.extend({
     .enum(['ONLINE_ORDER', 'POS_SALE', 'BATCH_INTAKE', 'ADMIN_ADJUSTMENT'])
     .optional(),
 });
-

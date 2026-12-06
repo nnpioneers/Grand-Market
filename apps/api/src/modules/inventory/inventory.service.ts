@@ -6,6 +6,7 @@ import {
   Prisma,
   ProductStatus,
   ProductType,
+  UnitType,
   UserRole,
 } from '@prisma/client';
 import {
@@ -127,6 +128,8 @@ function toBatchDto(
       nameEn: string;
       nameTa: string;
       unitLabel: string;
+      unitType?: UnitType;
+      allowDecimalQty?: boolean;
     };
   },
   todayStr: string,
@@ -168,6 +171,9 @@ function toMovementDto(row: {
     sku: string;
     nameEn: string;
     nameTa: string;
+    unitLabel?: string;
+    unitType?: UnitType;
+    allowDecimalQty?: boolean;
   };
   batch?: {
     batchNumber: string;
@@ -798,6 +804,7 @@ export class InventoryService {
       productId: string;
       batchNumber: string;
       mfgDate?: string;
+      receivedDate?: string;
       expiryDate?: string;
       costPrice: string;
       initialQty: string;
@@ -837,6 +844,18 @@ export class InventoryService {
         );
       }
 
+      if (input.receivedDate && input.receivedDate > todayStr) {
+        throw new AppError(400, 'FUTURE_RECEIVED_DATE', 'Received date cannot be in the future');
+      }
+
+      if (input.receivedDate && input.mfgDate && input.receivedDate < input.mfgDate) {
+        throw new AppError(
+          400,
+          'INVALID_RECEIVED_DATE',
+          'Received date cannot be earlier than manufacturing date',
+        );
+      }
+
       if (input.expiryDate && input.expiryDate < todayStr) {
         throw new AppError(
           400,
@@ -844,6 +863,11 @@ export class InventoryService {
           'Cannot receive a batch whose expiry date is already in the past',
         );
       }
+
+      const receivedAt =
+        input.receivedDate && input.receivedDate < todayStr
+          ? new Date(`${input.receivedDate}T00:00:00.000Z`)
+          : new Date();
 
       const dupBatch = await tx.productBatch.findUnique({
         where: {
@@ -882,10 +906,19 @@ export class InventoryService {
           remainingQty: toQtyString(qtyValidation),
           supplierName: input.supplierName ?? null,
           status: BatchStatus.ACTIVE,
+          receivedAt,
         },
         include: {
           product: {
-            select: { id: true, sku: true, nameEn: true, nameTa: true, unitLabel: true },
+            select: {
+              id: true,
+              sku: true,
+              nameEn: true,
+              nameTa: true,
+              unitLabel: true,
+              unitType: true,
+              allowDecimalQty: true,
+            },
           },
         },
       });
@@ -1047,7 +1080,16 @@ export class InventoryService {
             note: input.note,
           },
           include: {
-            product: { select: { sku: true, nameEn: true, nameTa: true } },
+            product: {
+              select: {
+                sku: true,
+                nameEn: true,
+                nameTa: true,
+                unitLabel: true,
+                unitType: true,
+                allowDecimalQty: true,
+              },
+            },
             batch: { select: { batchNumber: true, expiryDate: true } },
           },
         });
@@ -1109,7 +1151,16 @@ export class InventoryService {
           note: input.note,
         },
         include: {
-          product: { select: { sku: true, nameEn: true, nameTa: true } },
+          product: {
+            select: {
+              sku: true,
+              nameEn: true,
+              nameTa: true,
+              unitLabel: true,
+              unitType: true,
+              allowDecimalQty: true,
+            },
+          },
           batch: { select: { batchNumber: true, expiryDate: true } },
         },
       });
@@ -1172,6 +1223,13 @@ export class InventoryService {
       `;
 
       const target = lockedBatches[0]!;
+      if (target.status === BatchStatus.EXPIRED && input.status !== 'EXPIRED') {
+        throw new AppError(
+          409,
+          'BATCH_EXPIRED',
+          'Expired batches cannot transition back to active or quarantined status',
+        );
+      }
       if (input.status === 'ACTIVE' && target.is_overdue) {
         throw new AppError(
           409,
@@ -1191,7 +1249,15 @@ export class InventoryService {
         data: { status: nextStatus },
         include: {
           product: {
-            select: { id: true, sku: true, nameEn: true, nameTa: true, unitLabel: true },
+            select: {
+              id: true,
+              sku: true,
+              nameEn: true,
+              nameTa: true,
+              unitLabel: true,
+              unitType: true,
+              allowDecimalQty: true,
+            },
           },
         },
       });
@@ -1334,7 +1400,15 @@ export class InventoryService {
         take: query.limit,
         include: {
           product: {
-            select: { id: true, sku: true, nameEn: true, nameTa: true, unitLabel: true },
+            select: {
+              id: true,
+              sku: true,
+              nameEn: true,
+              nameTa: true,
+              unitLabel: true,
+              unitType: true,
+              allowDecimalQty: true,
+            },
           },
         },
       }),
@@ -1371,6 +1445,9 @@ export class InventoryService {
           name_en: string;
           name_ta: string;
           unit_label: string;
+          unit_type: UnitType;
+          allow_decimal_qty: boolean;
+          track_batches: boolean;
           stock_qty: string;
           low_stock_threshold: string;
         }>
@@ -1381,6 +1458,9 @@ export class InventoryService {
           name_en,
           name_ta,
           unit_label,
+          unit_type,
+          allow_decimal_qty,
+          track_batches,
           stock_qty::text,
           low_stock_threshold::text
         FROM products
@@ -1399,7 +1479,15 @@ export class InventoryService {
         take: 100,
         include: {
           product: {
-            select: { id: true, sku: true, nameEn: true, nameTa: true, unitLabel: true },
+            select: {
+              id: true,
+              sku: true,
+              nameEn: true,
+              nameTa: true,
+              unitLabel: true,
+              unitType: true,
+              allowDecimalQty: true,
+            },
           },
         },
       }),
@@ -1413,7 +1501,15 @@ export class InventoryService {
         take: 100,
         include: {
           product: {
-            select: { id: true, sku: true, nameEn: true, nameTa: true, unitLabel: true },
+            select: {
+              id: true,
+              sku: true,
+              nameEn: true,
+              nameTa: true,
+              unitLabel: true,
+              unitType: true,
+              allowDecimalQty: true,
+            },
           },
         },
       }),
@@ -1427,6 +1523,9 @@ export class InventoryService {
         nameEn: r.name_en,
         nameTa: r.name_ta,
         unitLabel: r.unit_label,
+        unitType: r.unit_type,
+        allowDecimalQty: r.allow_decimal_qty,
+        trackBatches: r.track_batches,
         stockQty: toQtyString(r.stock_qty),
         lowStockThreshold: toQtyString(r.low_stock_threshold),
       })),
@@ -1458,7 +1557,16 @@ export class InventoryService {
         skip,
         take: query.limit,
         include: {
-          product: { select: { sku: true, nameEn: true, nameTa: true } },
+          product: {
+            select: {
+              sku: true,
+              nameEn: true,
+              nameTa: true,
+              unitLabel: true,
+              unitType: true,
+              allowDecimalQty: true,
+            },
+          },
           batch: { select: { batchNumber: true, expiryDate: true } },
         },
       }),

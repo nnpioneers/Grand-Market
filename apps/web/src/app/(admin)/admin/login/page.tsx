@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck } from 'lucide-react';
+import { Globe, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { useLocale } from '@/lib/i18n-context';
 
 export default function AdminLoginPage() {
   const router = useRouter();
   const { loginAdmin } = useAuth();
+  const { t, toggleLocale } = useLocale();
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -22,12 +24,12 @@ export default function AdminLoginPage() {
     try {
       const res = await loginAdmin({ identifier, password });
       if (!res.success) {
-        setError(res.error?.message ?? 'Administrator authentication failed');
+        setError(res.error?.message ?? t.admin.loginError);
         return;
       }
       router.push('/admin');
     } catch {
-      setError('Cannot reach authentication service');
+      setError(t.admin.networkError);
     } finally {
       setSubmitting(false);
     }
@@ -36,13 +38,22 @@ export default function AdminLoginPage() {
   return (
     <div className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="mb-5 space-y-1.5">
-        <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-900 text-white">
-          <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-900 text-white">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <button
+            type="button"
+            onClick={toggleLocale}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-brand-600"
+            aria-label="Switch language"
+          >
+            <Globe className="h-4 w-4 text-brand-700" aria-hidden="true" />
+            <span>{t.nav.language}</span>
+          </button>
         </div>
-        <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Grand Market Admin</h1>
-        <p className="text-xs text-slate-600 sm:text-sm">
-          Restricted to store administrators. All logins are recorded in the audit log.
-        </p>
+        <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">{t.admin.portalTitle}</h1>
+        <p className="text-xs text-slate-600 sm:text-sm">{t.admin.loginSubtitle}</p>
       </div>
 
       {error && (
@@ -57,7 +68,7 @@ export default function AdminLoginPage() {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1">
           <label htmlFor="adm-id" className="block text-xs font-semibold text-slate-700 sm:text-sm">
-            Admin Email or Mobile
+            {t.admin.loginIdentifier}
           </label>
           <input
             id="adm-id"
@@ -72,7 +83,7 @@ export default function AdminLoginPage() {
 
         <div className="space-y-1">
           <label htmlFor="adm-pw" className="block text-xs font-semibold text-slate-700 sm:text-sm">
-            Password
+            {t.admin.loginPassword}
           </label>
           <input
             id="adm-pw"
@@ -90,7 +101,7 @@ export default function AdminLoginPage() {
           disabled={submitting}
           className="min-h-[44px] w-full rounded-xl bg-brand-900 px-4 text-sm font-semibold text-white transition hover:bg-brand-800 disabled:opacity-60"
         >
-          {submitting ? 'Signing in...' : 'Sign In to Admin Portal'}
+          {submitting ? t.admin.loggingIn : t.admin.loginButton}
         </button>
       </form>
     </div>

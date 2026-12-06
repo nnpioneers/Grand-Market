@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Globe, Home, LayoutGrid, Package, ShoppingBag, ShoppingCart, User } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { LocaleProvider, useLocale } from '@/lib/i18n-context';
+import { useLocale } from '@/lib/i18n-context';
 
 function ShopShell({ children }: { children: React.ReactNode }) {
   const { t, toggleLocale } = useLocale();
@@ -113,9 +113,5 @@ function ShopShell({ children }: { children: React.ReactNode }) {
 }
 
 export default function ShopLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <LocaleProvider>
-      <ShopShell>{children}</ShopShell>
-    </LocaleProvider>
-  );
+  return <ShopShell>{children}</ShopShell>;
 }

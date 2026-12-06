@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Noto_Sans_Tamil, Plus_Jakarta_Sans } from 'next/font/google';
 import { AuthProvider } from '@/lib/auth-context';
+import { LocaleProvider } from '@/lib/i18n-context';
 import './globals.css';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -25,7 +26,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={`${plusJakartaSans.variable} ${notoSansTamil.variable}`}>
       <body className="min-h-screen font-sans">
-        <AuthProvider>{children}</AuthProvider>
+        <LocaleProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </LocaleProvider>
       </body>
     </html>
   );

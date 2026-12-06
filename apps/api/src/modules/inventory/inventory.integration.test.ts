@@ -186,7 +186,7 @@ describe('Centralized Inventory, FEFO Batch/Expiry & Concurrency Tests (PostgreS
     const productId = prodRes.body.data.product.id as string;
     createdProductIds.push(productId);
 
-    // Rejects intake of already-expired batch
+    // Rejects intake of already-expired batch or future receivedDate
     const expiredIntake = await request(app)
       .post('/api/v1/admin/inventory/batches')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -199,19 +199,38 @@ describe('Centralized Inventory, FEFO Batch/Expiry & Concurrency Tests (PostgreS
       });
     assert.equal(expiredIntake.status, 400);
 
-    // Receive later-expiring batch first (expires in 30 days, qty 6 @ 32.00)
+    const futureReceivedIntake = await request(app)
+      .post('/api/v1/admin/inventory/batches')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        productId,
+        batchNumber: 'FUT-RCV',
+        receivedDate: isoDaysFromNow(2),
+        expiryDate: isoDaysFromNow(30),
+        costPrice: '28.00',
+        initialQty: '5',
+      });
+    assert.equal(futureReceivedIntake.status, 400);
+    assert.equal(futureReceivedIntake.body.error.code, 'FUTURE_RECEIVED_DATE');
+
+    // Receive later-expiring batch first with explicit past receivedDate (expires in 30 days, qty 6 @ 32.00)
+    const pastReceivedDate = isoDaysFromNow(-2);
     const batchLaterRes = await request(app)
       .post('/api/v1/admin/inventory/batches')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
         productId,
         batchNumber: 'B-LATER',
+        mfgDate: isoDaysFromNow(-5),
+        receivedDate: pastReceivedDate,
         expiryDate: isoDaysFromNow(30),
         costPrice: '32.00',
         initialQty: '6',
         movementType: 'OPENING_STOCK',
       });
     assert.equal(batchLaterRes.status, 201);
+    assert.equal(batchLaterRes.body.data.batch.receivedAt.slice(0, 10), pastReceivedDate);
+    assert.equal(batchLaterRes.body.data.batch.product.allowDecimalQty, false);
     const batchLaterId = batchLaterRes.body.data.batch.id as string;
 
     // Receive earlier-expiring batch second (expires in 5 days, qty 4 @ 30.00)
@@ -325,11 +344,17 @@ describe('Centralized Inventory, FEFO Batch/Expiry & Concurrency Tests (PostgreS
     assert.equal(laterRestored?.status, BatchStatus.QUARANTINED);
     assert.equal(laterRestored?.remainingQty.toString(), '6');
 
-    // Re-activating B-LATER restores its 6 sellable units, while expired B-SOONER stays blocked from reactivation
+    // Re-activating B-LATER restores its 6 sellable units, while expired B-SOONER stays blocked from ALL reactivation/quarantine transitions
     await request(app)
       .patch(`/api/v1/admin/inventory/batches/${batchSoonerId}/status`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ status: 'ACTIVE' })
+      .expect(409);
+
+    await request(app)
+      .patch(`/api/v1/admin/inventory/batches/${batchSoonerId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'QUARANTINED' })
       .expect(409);
 
     await request(app)
@@ -352,6 +377,8 @@ describe('Centralized Inventory, FEFO Batch/Expiry & Concurrency Tests (PostgreS
       .set('Authorization', `Bearer ${adminToken}`);
     assert.equal(movRes.status, 200);
     assert.ok(movRes.body.data.length >= 6);
+    assert.equal(movRes.body.data[0].product.allowDecimalQty, false);
+    assert.equal(movRes.body.data[0].product.unitLabel, '500g');
   });
 
   it('prevents overselling under concurrent Shop & POS transactions and avoids deadlocks on opposing lock order', async () => {
@@ -568,4 +595,3 @@ describe('Centralized Inventory, FEFO Batch/Expiry & Concurrency Tests (PostgreS
     assert.equal(sweepRes.status, 200);
   });
 });
-

@@ -60,4 +60,3 @@ export class InventoryController {
     res.status(200).json({ success: true, data: result.items, meta: result.meta });
   };
 }
-

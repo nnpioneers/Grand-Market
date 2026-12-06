@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { validateProductQuantity } from './quantity';
+import {
+  formatProductQuantity,
+  formatSignedQuantityDelta,
+  validateProductQuantity,
+} from './quantity';
 import { adjustInventorySchema, receiveBatchSchema } from '../schemas/inventory';
 
 describe('Decimal quantity validation & inventory schemas', () => {
@@ -89,6 +93,42 @@ describe('Decimal quantity validation & inventory schemas', () => {
       note: 'Damaged during shelf stocking',
     });
     assert.equal(validDamage.success, true);
+
+    const validReceivedDate = receiveBatchSchema.safeParse({
+      productId: validUuid,
+      batchNumber: 'B-002',
+      receivedDate: '2026-12-01',
+      costPrice: '45.00',
+      initialQty: '10',
+    });
+    assert.equal(validReceivedDate.success, true);
+
+    const invalidReceivedDate = receiveBatchSchema.safeParse({
+      productId: validUuid,
+      batchNumber: 'B-003',
+      receivedDate: '01-12-2026',
+      costPrice: '45.00',
+      initialQty: '10',
+    });
+    assert.equal(invalidReceivedDate.success, false);
+  });
+
+  it('formats packaged vs loose-weight quantities accurately without silent rounding', () => {
+    assert.equal(formatProductQuantity('12.000', false), '12');
+    assert.equal(formatProductQuantity('0.000', false), '0');
+    // Unexpected fractional quantity on packaged product must NOT be silently rounded to 12
+    assert.equal(formatProductQuantity('12.500', false), '12.5');
+    assert.equal(formatProductQuantity('12.345', false), '12.345');
+
+    // Loose weight preserves 3 decimal places
+    assert.equal(formatProductQuantity('1.5', true), '1.500');
+    assert.equal(formatProductQuantity('0.25', true), '0.250');
+
+    // Signed quantity delta formatting
+    assert.equal(formatSignedQuantityDelta('5.000', false), '+5');
+    assert.equal(formatSignedQuantityDelta('-2.000', false), '-2');
+    assert.equal(formatSignedQuantityDelta('0.75', true), '+0.750');
+    assert.equal(formatSignedQuantityDelta('-0.125', true), '-0.125');
+    assert.equal(formatSignedQuantityDelta('0.000', true), '0.000');
   });
 });
-
