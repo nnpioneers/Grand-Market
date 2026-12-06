@@ -6,6 +6,7 @@ import { authenticate, requireRole } from '../../middlewares/auth.middleware';
 import { validateBody } from '../../middlewares/validate.middleware';
 import { asyncHandler } from '../../utils/async-handler';
 import { registerAdminCatalogRoutes } from '../catalog/catalog.routes';
+import { registerAdminInventoryRoutes } from '../inventory/inventory.routes';
 import { registerAdminMediaRoutes } from '../media/media.routes';
 import { createStorageProvider, type StorageProvider } from '../media/storage.provider';
 import { AdminController } from './admin.controller';
@@ -41,6 +42,7 @@ export function createAdminRouter(options: AdminRouterOptions = {}): Router {
     storageProvider,
     options.maxUploadBytes ?? env.MAX_UPLOAD_SIZE_BYTES,
   );
+  registerAdminInventoryRoutes(router);
 
   return router;
 }
