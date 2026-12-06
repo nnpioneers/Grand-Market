@@ -4,22 +4,61 @@ export interface ApiEnvelope<T> {
   error?: {
     code: string;
     message: string;
-    details?: unknown;
+    details?: Array<{ path?: string; message: string }> | unknown;
   };
 }
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000/api/v1';
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<ApiEnvelope<T>> {
+export function getCookieValue(name: string): string | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const cookies = document.cookie.split(';');
+  for (const part of cookies) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIndex = trimmed.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = trimmed.slice(0, eqIndex).trim();
+    if (key === name) {
+      return decodeURIComponent(trimmed.slice(eqIndex + 1).trim());
+    }
+  }
+  return null;
+}
+
+export interface ApiFetchOptions extends RequestInit {
+  accessToken?: string | null;
+  includeCsrf?: boolean;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: ApiFetchOptions = {},
+): Promise<{ status: number; body: ApiEnvelope<T> }> {
+  const { accessToken, includeCsrf, headers: customHeaders, ...rest } = options;
+
+  const headers = new Headers(customHeaders);
+  if (!headers.has('Content-Type') && rest.body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (accessToken) {
+    headers.set('Authorization', `Bearer ${accessToken}`);
+  }
+  if (includeCsrf) {
+    const csrf = getCookieValue('gm_csrf_token');
+    if (csrf) {
+      headers.set('X-CSRF-Token', csrf);
+    }
+  }
+
   const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
+    ...rest,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
+    headers,
   });
 
-  const payload = (await res.json()) as ApiEnvelope<T>;
-  return payload;
+  const body = (await res.json()) as ApiEnvelope<T>;
+  return { status: res.status, body };
 }
