@@ -14,3 +14,4 @@ Production-grade unified supermarket platform combining:
 ## Documentation
 - [Technical Architecture & ADRs](docs/ARCHITECTURE.md)
 - [Database Operations, Backup & Restore](docs/DATABASE_OPS.md)
+

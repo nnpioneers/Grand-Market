@@ -11,6 +11,7 @@ out/
 coverage/
 *.tsbuildinfo
 .turbo/
+next-env.d.ts
 
 # Environment Variables (never commit real credentials)
 .env
@@ -36,3 +37,4 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+

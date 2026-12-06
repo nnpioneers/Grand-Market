@@ -1,0 +1,33 @@
+{
+  "brand": {
+    "name": "Grand Market",
+    "tagline": "Fresh Groceries & Everyday Essentials"
+  },
+  "nav": {
+    "home": "Home",
+    "categories": "Categories",
+    "cart": "Cart",
+    "orders": "Orders",
+    "account": "Account",
+    "searchPlaceholder": "Search rice, oil, biscuits, milk...",
+    "language": "தமிழ்"
+  },
+  "categories": {
+    "kitchen": "Kitchen Essentials",
+    "cleaning": "Cleaning & Hygiene",
+    "snacks": "Snacks & Savouries",
+    "biscuits": "Biscuits & Bakery",
+    "milk": "Milk & Dairy",
+    "household": "Household Items"
+  },
+  "home": {
+    "heroTitle": "Your Neighbourhood Supermarket, Delivered Fresh",
+    "heroSubtitle": "Packaged groceries, loose grains by weight, dairy, snacks, and household essentials at honest INR prices.",
+    "shopCategories": "Shop by Category",
+    "phaseNoticeTitle": "Phase 1 Foundation Active",
+    "phaseNoticeBody": "Storefront catalog, customer accounts, cart, and checkout connect directly to PostgreSQL in upcoming phases."
+  },
+  "footer": {
+    "rights": "Grand Market Retail Platform. Prices in INR (₹) inclusive/exclusive of GST as applicable."
+  }
+}

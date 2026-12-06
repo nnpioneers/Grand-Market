@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+  }
+
+  /* Ensure Tamil diacritics have ample vertical room and never clip */
+  :lang(ta) {
+    line-height: 1.6;
+  }
+}
+
+.tabular-nums-inr {
+  font-variant-numeric: tabular-nums;
+}
