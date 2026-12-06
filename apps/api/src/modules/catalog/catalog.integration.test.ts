@@ -426,4 +426,3 @@ describe('Product & Category Catalog API Integration Tests (PostgreSQL)', () => 
     assert.equal(adminSearch.body.data[0].costPrice, '280.00');
   });
 });
-

@@ -9,6 +9,7 @@ import {
 } from '@grand-market/shared';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../utils/app-error';
+import type { StorageProvider } from '../media/storage.provider';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -193,6 +194,8 @@ export interface AdminProductQueryInput extends PublicProductQueryInput {
 }
 
 export class CatalogService {
+  constructor(private readonly storageProvider?: StorageProvider) {}
+
   // ============================================================================
   // ADMIN CATEGORY CRUD
   // ============================================================================
@@ -724,6 +727,9 @@ export class CatalogService {
     const existing = await prisma.product.findUnique({
       where: { id },
       include: {
+        images: {
+          select: { url: true, thumbnailUrl: true },
+        },
         _count: {
           select: {
             batches: true,
@@ -766,6 +772,13 @@ export class CatalogService {
         },
       });
     });
+
+    if (this.storageProvider && existing.images.length > 0) {
+      const urls = existing.images.flatMap((img) =>
+        [img.url, img.thumbnailUrl].filter((u): u is string => Boolean(u)),
+      );
+      await Promise.allSettled(urls.map((u) => this.storageProvider!.deleteObject(u)));
+    }
   }
 
   // ============================================================================

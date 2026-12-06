@@ -5,6 +5,7 @@ import { decimalStringSchema, paginationQuerySchema } from './common';
 export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const SKU_REGEX = /^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/;
 export const BARCODE_REGEX = /^[A-Za-z0-9_-]{4,64}$/;
+export const MAX_PRODUCT_IMAGES_PER_PRODUCT = 10;
 
 const optionalTrimmedString = (max: number) =>
   z
@@ -146,3 +147,17 @@ export const adminProductQuerySchema = publicProductQuerySchema.extend({
   status: z.enum(PRODUCT_STATUSES).optional(),
   categoryId: z.string().uuid().optional(),
 });
+
+export const updateProductImageSchema = z
+  .object({
+    altText: z
+      .string()
+      .trim()
+      .max(255)
+      .nullable()
+      .optional()
+      .transform((val) => (val === '' ? null : val)),
+    sortOrder: z.coerce.number().int().min(0).max(1000).optional(),
+    isPrimary: z.boolean().optional(),
+  })
+  .strict();

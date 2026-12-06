@@ -83,4 +83,3 @@ export interface PaginatedResultDto<T> {
   items: T[];
   meta: PaginationMetaDto;
 }
-

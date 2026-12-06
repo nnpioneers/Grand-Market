@@ -13,13 +13,18 @@ import {
   validateUuidParam,
 } from '../../middlewares/validate.middleware';
 import { asyncHandler } from '../../utils/async-handler';
+import type { StorageProvider } from '../media/storage.provider';
 import { CatalogController } from './catalog.controller';
+import { CatalogService } from './catalog.service';
 
 /**
  * Admin catalog routes (must be mounted behind authenticate() + requireRole('ADMIN')).
  */
-export function registerAdminCatalogRoutes(router: Router): void {
-  const controller = new CatalogController();
+export function registerAdminCatalogRoutes(
+  router: Router,
+  storageProvider?: StorageProvider,
+): void {
+  const controller = new CatalogController(new CatalogService(storageProvider));
 
   router.get('/categories', asyncHandler(controller.listAdminCategories));
   router.post(
@@ -84,4 +89,3 @@ export function createStoreCatalogRouter(): Router {
 
   return router;
 }
-

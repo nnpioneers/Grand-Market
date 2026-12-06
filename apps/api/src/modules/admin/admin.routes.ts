@@ -1,15 +1,24 @@
 import { Router } from 'express';
 import { UserRole } from '@prisma/client';
 import { createEmployeeSchema, updateEmployeeStatusSchema } from '@grand-market/shared';
+import { env } from '../../config/env';
 import { authenticate, requireRole } from '../../middlewares/auth.middleware';
 import { validateBody } from '../../middlewares/validate.middleware';
 import { asyncHandler } from '../../utils/async-handler';
 import { registerAdminCatalogRoutes } from '../catalog/catalog.routes';
+import { registerAdminMediaRoutes } from '../media/media.routes';
+import { createStorageProvider, type StorageProvider } from '../media/storage.provider';
 import { AdminController } from './admin.controller';
 
-export function createAdminRouter(): Router {
+export interface AdminRouterOptions {
+  storageProvider?: StorageProvider;
+  maxUploadBytes?: number;
+}
+
+export function createAdminRouter(options: AdminRouterOptions = {}): Router {
   const router = Router();
   const controller = new AdminController();
+  const storageProvider = options.storageProvider ?? createStorageProvider();
 
   router.use(authenticate(), requireRole(UserRole.ADMIN));
 
@@ -26,7 +35,12 @@ export function createAdminRouter(): Router {
     asyncHandler(controller.updateEmployeeStatus),
   );
 
-  registerAdminCatalogRoutes(router);
+  registerAdminCatalogRoutes(router, storageProvider);
+  registerAdminMediaRoutes(
+    router,
+    storageProvider,
+    options.maxUploadBytes ?? env.MAX_UPLOAD_SIZE_BYTES,
+  );
 
   return router;
 }
