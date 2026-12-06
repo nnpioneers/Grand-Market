@@ -37,6 +37,13 @@ const USER_PUBLIC_SELECT = {
 
 type SelectedPublicUser = Prisma.UserGetPayload<{ select: typeof USER_PUBLIC_SELECT }>;
 
+const USER_SESSION_SELECT = {
+  ...USER_PUBLIC_SELECT,
+  tokenVersion: true,
+} satisfies Prisma.UserSelect;
+
+type SelectedSessionUser = Prisma.UserGetPayload<{ select: typeof USER_SESSION_SELECT }>;
+
 function toPublicUserDto(user: SelectedPublicUser): PublicUserDto {
   return {
     id: user.id,
@@ -81,7 +88,7 @@ export interface IssuedAuthSession {
 
 async function createSessionInTx(
   tx: Prisma.TransactionClient,
-  user: SelectedPublicUser,
+  user: SelectedSessionUser,
   meta: SessionMetadata,
 ): Promise<IssuedAuthSession> {
   const rawRefreshToken = generateOpaqueToken(48);
@@ -98,7 +105,11 @@ async function createSessionInTx(
     },
   });
 
-  const accessToken = signAccessToken({ userId: user.id, role: user.role });
+  const accessToken = signAccessToken({
+    userId: user.id,
+    role: user.role,
+    tokenVersion: user.tokenVersion,
+  });
   return {
     accessToken,
     refreshToken: rawRefreshToken,
@@ -158,7 +169,7 @@ export class AuthService {
             create: {},
           },
         },
-        select: USER_PUBLIC_SELECT,
+        select: USER_SESSION_SELECT,
       });
 
       return createSessionInTx(tx, created, meta);
@@ -180,7 +191,7 @@ export class AuthService {
     const userRecord = await prisma.user.findUnique({
       where: whereClause.email ? { email: whereClause.email } : { phone: whereClause.phone },
       select: {
-        ...USER_PUBLIC_SELECT,
+        ...USER_SESSION_SELECT,
         passwordHash: true,
       },
     });
@@ -211,7 +222,7 @@ export class AuthService {
       const updatedUser = await tx.user.update({
         where: { id: userRecord.id },
         data: { lastLoginAt: new Date() },
-        select: USER_PUBLIC_SELECT,
+        select: USER_SESSION_SELECT,
       });
 
       if (portalLabel !== 'CUSTOMER') {
@@ -241,7 +252,7 @@ export class AuthService {
       where: { tokenHash },
       include: {
         user: {
-          select: USER_PUBLIC_SELECT,
+          select: USER_SESSION_SELECT,
         },
       },
     });
@@ -317,10 +328,37 @@ export class AuthService {
     });
   }
 
-  public async logoutAll(userId: string): Promise<void> {
-    await prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+  public async logoutAll(userId: string, meta: SessionMetadata = {}): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, role: true },
+      });
+
+      if (!user) {
+        throw new AppError(401, 'UNAUTHORIZED', 'User not found');
+      }
+
+      await tx.user.update({
+        where: { id: userId },
+        data: { tokenVersion: { increment: 1 } },
+      });
+
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: userId,
+          actorRole: user.role,
+          action: 'LOGOUT_ALL',
+          entityType: 'User',
+          entityId: userId,
+          ipAddress: meta.ipAddress?.slice(0, 64),
+        },
+      });
     });
   }
 
@@ -369,7 +407,10 @@ export class AuthService {
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
-        data: { passwordHash: nextHash },
+        data: {
+          passwordHash: nextHash,
+          tokenVersion: { increment: 1 },
+        },
       });
 
       // Revoke all active refresh-token sessions upon password change
@@ -506,7 +547,10 @@ export class AuthService {
 
       await tx.user.update({
         where: { id: user.id },
-        data: { passwordHash: nextHash },
+        data: {
+          passwordHash: nextHash,
+          tokenVersion: { increment: 1 },
+        },
       });
 
       await tx.refreshToken.updateMany({

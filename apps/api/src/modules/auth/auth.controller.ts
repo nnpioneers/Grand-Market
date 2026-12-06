@@ -153,7 +153,7 @@ export class AuthController {
   };
 
   public logoutAll = async (req: Request, res: Response): Promise<void> => {
-    await this.authService.logoutAll(req.user!.id);
+    await this.authService.logoutAll(req.user!.id, extractMeta(req));
     clearSessionCookies(res);
     res.status(200).json({
       success: true,

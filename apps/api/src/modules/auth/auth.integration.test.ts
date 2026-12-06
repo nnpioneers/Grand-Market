@@ -59,7 +59,7 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
     await prisma.$disconnect();
   });
 
-  it('registers customer securely without exposing passwordHash and blocks role injection', async () => {
+  it('registers customer securely without exposing passwordHash or tokenVersion and blocks role injection', async () => {
     const app = createApp();
 
     const roleRes = await request(app)
@@ -84,6 +84,7 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
     assert.equal(res.body.data.user.role, 'CUSTOMER');
     assert.equal(res.body.data.user.preferredLocale, 'ta');
     assert.equal(res.body.data.user.passwordHash, undefined);
+    assert.equal(res.body.data.user.tokenVersion, undefined);
     assert.ok(typeof res.body.data.accessToken === 'string');
 
     createdUserIds.push(res.body.data.user.id);
@@ -91,6 +92,14 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
     const cookies = extractCookies(res.headers['set-cookie']);
     assert.ok(cookies.gm_refresh_token);
     assert.ok(cookies.gm_csrf_token);
+
+    // /auth/me also must never leak tokenVersion or passwordHash
+    const meRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${res.body.data.accessToken}`);
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.body.data.user.tokenVersion, undefined);
+    assert.equal(meRes.body.data.user.passwordHash, undefined);
 
     // Duplicate registration rejected
     const dupRes = await request(app).post('/api/v1/auth/register').send({
@@ -121,6 +130,7 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
       });
     assert.equal(loginRes.status, 200);
     assert.equal(loginRes.body.data.user.phone, `+91${phoneDigits}`);
+    assert.equal(loginRes.body.data.user.tokenVersion, undefined);
 
     // Wrong password and unknown user return identical 401
     const wrongPass = await request(app).post('/api/v1/auth/login').send({
@@ -148,20 +158,41 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
     assert.equal(adminAttempt.status, 403);
   });
 
-  it('enforces CSRF, rotates refresh tokens, detects replay reuse, and revokes on logout', async () => {
+  it('enforces CSRF, rotates refresh tokens, detects replay reuse, and keeps single-device logout isolated', async () => {
     const app = createApp();
 
-    const loginRes = await request(app).post('/api/v1/auth/login').send({
+    const sessionA = await request(app).post('/api/v1/auth/login').send({
       identifier: emailUser,
       password: 'Password123',
     });
-    assert.equal(loginRes.status, 200);
+    const sessionB = await request(app).post('/api/v1/auth/login').send({
+      identifier: emailUser,
+      password: 'Password123',
+    });
+    assert.equal(sessionA.status, 200);
+    assert.equal(sessionB.status, 200);
 
-    const initialCookies = extractCookies(loginRes.headers['set-cookie']);
-    const cookieHeader = `gm_refresh_token=${initialCookies.gm_refresh_token}; gm_csrf_token=${initialCookies.gm_csrf_token}`;
+    const cookiesA = extractCookies(sessionA.headers['set-cookie']);
+    const cookiesB = extractCookies(sessionB.headers['set-cookie']);
+    const cookieHeaderA = `gm_refresh_token=${cookiesA.gm_refresh_token}; gm_csrf_token=${cookiesA.gm_csrf_token}`;
+    const cookieHeaderB = `gm_refresh_token=${cookiesB.gm_refresh_token}; gm_csrf_token=${cookiesB.gm_csrf_token}`;
+
+    // Single-device logout on sessionA revokes sessionA refresh without invalidating sessionB
+    const logoutA = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Origin', 'http://localhost:3000')
+      .set('Cookie', cookieHeaderA)
+      .set('X-CSRF-Token', cookiesA.gm_csrf_token!);
+    assert.equal(logoutA.status, 200);
+
+    // Session B access token AND refresh token must still work after sessionA logs out
+    const meB = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${sessionB.body.data.accessToken}`);
+    assert.equal(meB.status, 200);
 
     // Missing CSRF header rejected
-    const noCsrfRes = await request(app).post('/api/v1/auth/refresh').set('Cookie', cookieHeader);
+    const noCsrfRes = await request(app).post('/api/v1/auth/refresh').set('Cookie', cookieHeaderB);
     assert.equal(noCsrfRes.status, 403);
     assert.equal(noCsrfRes.body.error.code, 'CSRF_TOKEN_INVALID');
 
@@ -169,26 +200,35 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
     const badOriginRes = await request(app)
       .post('/api/v1/auth/refresh')
       .set('Origin', 'https://evil.example.com')
-      .set('Cookie', cookieHeader)
-      .set('X-CSRF-Token', initialCookies.gm_csrf_token!);
+      .set('Cookie', cookieHeaderB)
+      .set('X-CSRF-Token', cookiesB.gm_csrf_token!);
     assert.equal(badOriginRes.status, 403);
     assert.equal(badOriginRes.body.error.code, 'CSRF_ORIGIN_MISMATCH');
 
-    // Valid refresh rotates token
+    // Valid refresh rotates token on sessionB
     const refreshRes = await request(app)
       .post('/api/v1/auth/refresh')
       .set('Origin', 'http://localhost:3000')
-      .set('Cookie', cookieHeader)
-      .set('X-CSRF-Token', initialCookies.gm_csrf_token!);
+      .set('Cookie', cookieHeaderB)
+      .set('X-CSRF-Token', cookiesB.gm_csrf_token!);
     assert.equal(refreshRes.status, 200);
+    assert.equal(refreshRes.body.data.user.tokenVersion, undefined);
     const rotatedCookies = extractCookies(refreshRes.headers['set-cookie']);
-    assert.notEqual(rotatedCookies.gm_refresh_token, initialCookies.gm_refresh_token);
+    assert.notEqual(rotatedCookies.gm_refresh_token, cookiesB.gm_refresh_token);
 
-    // Replay of initial (now revoked) refresh token triggers reuse detection & revokes rotated token too
+    // SessionA's logged-out refresh token is rejected
+    const refreshAAfterLogout = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', 'http://localhost:3000')
+      .set('Cookie', cookieHeaderA)
+      .set('X-CSRF-Token', cookiesA.gm_csrf_token!);
+    assert.equal(refreshAAfterLogout.status, 401);
+
+    // Replay of pre-rotation refresh token triggers reuse detection & revokes rotated token too
     const replayRes = await request(app)
       .post('/api/v1/auth/refresh')
-      .set('Cookie', cookieHeader)
-      .set('X-CSRF-Token', initialCookies.gm_csrf_token!);
+      .set('Cookie', cookieHeaderB)
+      .set('X-CSRF-Token', cookiesB.gm_csrf_token!);
     assert.equal(replayRes.status, 401);
     assert.equal(replayRes.body.error.code, 'REFRESH_TOKEN_REUSED');
 
@@ -200,7 +240,7 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
     assert.equal(postReplayCheck.status, 401);
   });
 
-  it('revokes sessions on password change and blocks forgot-password when OTP_PROVIDER=disabled', async () => {
+  it('immediately invalidates existing access JWTs and refresh sessions on change-password, reset-password, and logout-all', async () => {
     const disabledApp = createApp();
 
     const disabledForgot = await request(disabledApp)
@@ -209,35 +249,62 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
     assert.equal(disabledForgot.status, 503);
     assert.equal(disabledForgot.body.error.code, 'OTP_PROVIDER_NOT_CONFIGURED');
 
-    const loginRes = await request(disabledApp).post('/api/v1/auth/login').send({
+    // 1. Password Change invalidates old access JWT + refresh token immediately
+    const loginBeforeChange = await request(disabledApp).post('/api/v1/auth/login').send({
       identifier: emailUser,
       password: 'Password123',
     });
-    const token = loginRes.body.data.accessToken as string;
-    const cookies = extractCookies(loginRes.headers['set-cookie']);
+    assert.equal(loginBeforeChange.status, 200);
+    const oldAccessToken = loginBeforeChange.body.data.accessToken as string;
+    const cookiesBeforeChange = extractCookies(loginBeforeChange.headers['set-cookie']);
+
+    const meBeforeChange = await request(disabledApp)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${oldAccessToken}`);
+    assert.equal(meBeforeChange.status, 200);
 
     const changeRes = await request(disabledApp)
       .post('/api/v1/auth/change-password')
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${oldAccessToken}`)
       .send({
         currentPassword: 'Password123',
         newPassword: 'NewPassword456',
       });
     assert.equal(changeRes.status, 200);
 
-    // Prior refresh token must now be revoked
+    // Old access JWT must fail immediately with 401 TOKEN_REVOKED
+    const meAfterChange = await request(disabledApp)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${oldAccessToken}`);
+    assert.equal(meAfterChange.status, 401);
+    assert.equal(meAfterChange.body.error.code, 'TOKEN_REVOKED');
+
+    const profileAfterChange = await request(disabledApp)
+      .get('/api/v1/customer/profile')
+      .set('Authorization', `Bearer ${oldAccessToken}`);
+    assert.equal(profileAfterChange.status, 401);
+    assert.equal(profileAfterChange.body.error.code, 'TOKEN_REVOKED');
+
+    // Prior refresh token must also be revoked
     const refreshAfterChange = await request(disabledApp)
       .post('/api/v1/auth/refresh')
       .set(
         'Cookie',
-        `gm_refresh_token=${cookies.gm_refresh_token}; gm_csrf_token=${cookies.gm_csrf_token}`,
+        `gm_refresh_token=${cookiesBeforeChange.gm_refresh_token}; gm_csrf_token=${cookiesBeforeChange.gm_csrf_token}`,
       )
-      .set('X-CSRF-Token', cookies.gm_csrf_token!);
+      .set('X-CSRF-Token', cookiesBeforeChange.gm_csrf_token!);
     assert.equal(refreshAfterChange.status, 401);
 
-    // Test full forgot/reset pipeline with an injected OtpProvider
+    // 2. Password Reset invalidates pre-reset access JWT immediately
     const otpSpy = new CapturingTestOtpProvider();
     const otpApp = createApp({ otpProvider: otpSpy });
+
+    const preResetLogin = await request(otpApp).post('/api/v1/auth/login').send({
+      identifier: emailUser,
+      password: 'NewPassword456',
+    });
+    assert.equal(preResetLogin.status, 200);
+    const preResetToken = preResetLogin.body.data.accessToken as string;
 
     const forgotRes = await request(otpApp)
       .post('/api/v1/auth/forgot-password')
@@ -253,11 +320,55 @@ describe('Auth API Integration Tests (PostgreSQL)', () => {
     });
     assert.equal(resetRes.status, 200);
 
-    const newLoginRes = await request(otpApp).post('/api/v1/auth/login').send({
+    const meAfterReset = await request(otpApp)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${preResetToken}`);
+    assert.equal(meAfterReset.status, 401);
+    assert.equal(meAfterReset.body.error.code, 'TOKEN_REVOKED');
+
+    // 3. Logout-all across two sessions immediately invalidates BOTH access JWTs & refresh tokens
+    const session1 = await request(otpApp).post('/api/v1/auth/login').send({
       identifier: emailUser,
       password: 'ResetPassword789',
     });
-    assert.equal(newLoginRes.status, 200);
+    const session2 = await request(otpApp).post('/api/v1/auth/login').send({
+      identifier: emailUser,
+      password: 'ResetPassword789',
+    });
+    assert.equal(session1.status, 200);
+    assert.equal(session2.status, 200);
+
+    const token1 = session1.body.data.accessToken as string;
+    const token2 = session2.body.data.accessToken as string;
+    const c2 = extractCookies(session2.headers['set-cookie']);
+
+    const logoutAllRes = await request(otpApp)
+      .post('/api/v1/auth/logout-all')
+      .set('Authorization', `Bearer ${token1}`);
+    assert.equal(logoutAllRes.status, 200);
+
+    const checkToken1 = await request(otpApp)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token1}`);
+    const checkToken2 = await request(otpApp)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token2}`);
+    assert.equal(checkToken1.status, 401);
+    assert.equal(checkToken1.body.error.code, 'TOKEN_REVOKED');
+    assert.equal(checkToken2.status, 401);
+    assert.equal(checkToken2.body.error.code, 'TOKEN_REVOKED');
+
+    const refresh2AfterLogoutAll = await request(otpApp)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', `gm_refresh_token=${c2.gm_refresh_token}; gm_csrf_token=${c2.gm_csrf_token}`)
+      .set('X-CSRF-Token', c2.gm_csrf_token!);
+    assert.equal(refresh2AfterLogoutAll.status, 401);
+
+    // AuditLog recorded LOGOUT_ALL cleanly
+    const logoutAllAudit = await prisma.auditLog.findFirst({
+      where: { actorUserId: session1.body.data.user.id, action: 'LOGOUT_ALL' },
+    });
+    assert.ok(logoutAllAudit);
   });
 
   it('enforces login rate limiting (429) when threshold exceeded', async () => {

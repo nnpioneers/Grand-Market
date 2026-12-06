@@ -147,6 +147,7 @@ model User {
   fullName        String    @map("full_name") @db.VarChar(150)
   role            UserRole  @default(CUSTOMER)
   isActive        Boolean   @default(true) @map("is_active")
+  tokenVersion    Int       @default(0) @map("token_version")
   emailVerifiedAt DateTime? @map("email_verified_at")
   phoneVerifiedAt DateTime? @map("phone_verified_at")
   lastLoginAt     DateTime? @map("last_login_at")

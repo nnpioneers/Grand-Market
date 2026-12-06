@@ -36,7 +36,7 @@ export function authenticate(): RequestHandler {
 
       const user = await prisma.user.findUnique({
         where: { id: claims.sub },
-        select: { id: true, role: true, isActive: true },
+        select: { id: true, role: true, isActive: true, tokenVersion: true },
       });
 
       if (!user) {
@@ -45,6 +45,14 @@ export function authenticate(): RequestHandler {
 
       if (!user.isActive) {
         throw new AppError(403, 'ACCOUNT_INACTIVE', 'Account has been deactivated');
+      }
+
+      if (claims.tokenVersion !== user.tokenVersion) {
+        throw new AppError(
+          401,
+          'TOKEN_REVOKED',
+          'Session has been invalidated. Please sign in again.',
+        );
       }
 
       req.user = {
