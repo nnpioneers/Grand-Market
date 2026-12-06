@@ -12,6 +12,7 @@ import { notFoundHandler } from './middlewares/not-found';
 import { createAdminRouter } from './modules/admin/admin.routes';
 import { createAuthRouter } from './modules/auth/auth.routes';
 import type { OtpProvider } from './modules/auth/otp.provider';
+import { createStoreCatalogRouter } from './modules/catalog/catalog.routes';
 import { createCustomerRouter } from './modules/customer/customer.routes';
 import { createHealthRouter, type DatabaseHealthCheck } from './modules/health/health.routes';
 import { createPosRouter } from './modules/pos/pos.routes';
@@ -61,6 +62,7 @@ export function createApp(options: CreateAppOptions = {}) {
       authRateLimitMax: options.authRateLimitMax,
     }),
   );
+  app.use('/api/v1/store', createStoreCatalogRouter());
   app.use('/api/v1/customer', createCustomerRouter());
   app.use('/api/v1/pos', createPosRouter());
   app.use('/api/v1/admin', createAdminRouter());

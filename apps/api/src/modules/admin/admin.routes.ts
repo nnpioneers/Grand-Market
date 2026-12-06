@@ -4,6 +4,7 @@ import { createEmployeeSchema, updateEmployeeStatusSchema } from '@grand-market/
 import { authenticate, requireRole } from '../../middlewares/auth.middleware';
 import { validateBody } from '../../middlewares/validate.middleware';
 import { asyncHandler } from '../../utils/async-handler';
+import { registerAdminCatalogRoutes } from '../catalog/catalog.routes';
 import { AdminController } from './admin.controller';
 
 export function createAdminRouter(): Router {
@@ -24,6 +25,8 @@ export function createAdminRouter(): Router {
     validateBody(updateEmployeeStatusSchema),
     asyncHandler(controller.updateEmployeeStatus),
   );
+
+  registerAdminCatalogRoutes(router);
 
   return router;
 }
