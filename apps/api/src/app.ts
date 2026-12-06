@@ -9,9 +9,12 @@ import { env } from './config/env';
 import { logger } from './config/logger';
 import { errorHandler } from './middlewares/error-handler';
 import { notFoundHandler } from './middlewares/not-found';
+import { createAdminRouter } from './modules/admin/admin.routes';
 import { createAuthRouter } from './modules/auth/auth.routes';
 import type { OtpProvider } from './modules/auth/otp.provider';
+import { createCustomerRouter } from './modules/customer/customer.routes';
 import { createHealthRouter, type DatabaseHealthCheck } from './modules/health/health.routes';
+import { createPosRouter } from './modules/pos/pos.routes';
 
 export interface CreateAppOptions {
   checkDatabase?: DatabaseHealthCheck;
@@ -58,6 +61,9 @@ export function createApp(options: CreateAppOptions = {}) {
       authRateLimitMax: options.authRateLimitMax,
     }),
   );
+  app.use('/api/v1/customer', createCustomerRouter());
+  app.use('/api/v1/pos', createPosRouter());
+  app.use('/api/v1/admin', createAdminRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);
