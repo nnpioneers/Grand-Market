@@ -420,6 +420,7 @@ model CartItem {
 model OnlineOrder {
   id                      String          @id @default(uuid()) @db.Uuid
   orderNumber             String          @unique @map("order_number") @db.VarChar(40)
+  idempotencyKey          String?         @map("idempotency_key") @db.VarChar(100)
   customerId              String          @map("customer_id") @db.Uuid
   fulfillmentType         FulfillmentType @default(HOME_DELIVERY) @map("fulfillment_type")
   shippingAddressSnapshot Json?           @map("shipping_address_snapshot")
@@ -442,6 +443,7 @@ model OnlineOrder {
   statusHistory OrderStatusHistory[]
   payments      PaymentTransaction[]
 
+  @@unique([customerId, idempotencyKey])
   @@index([customerId, placedAt])
   @@index([status, placedAt])
   @@map("online_orders")

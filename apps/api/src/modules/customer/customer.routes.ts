@@ -9,6 +9,7 @@ import { authenticate, requireRole } from '../../middlewares/auth.middleware';
 import { validateBody } from '../../middlewares/validate.middleware';
 import { asyncHandler } from '../../utils/async-handler';
 import { registerCustomerCartRoutes } from '../cart/cart.routes';
+import { registerCustomerOrderRoutes } from '../orders/order.routes';
 import { CustomerController } from './customer.controller';
 
 export function createCustomerRouter(): Router {
@@ -39,6 +40,7 @@ export function createCustomerRouter(): Router {
   router.delete('/addresses/:id', asyncHandler(controller.deleteAddress));
 
   registerCustomerCartRoutes(router);
+  registerCustomerOrderRoutes(router);
 
   return router;
 }
