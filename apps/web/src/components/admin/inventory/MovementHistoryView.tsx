@@ -331,4 +331,3 @@ export function MovementHistoryView({
     </section>
   );
 }
-

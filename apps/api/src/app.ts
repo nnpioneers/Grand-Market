@@ -18,6 +18,7 @@ import { createCustomerRouter } from './modules/customer/customer.routes';
 import { createHealthRouter, type DatabaseHealthCheck } from './modules/health/health.routes';
 import { createStorageProvider, type StorageProvider } from './modules/media/storage.provider';
 import { createPosRouter } from './modules/pos/pos.routes';
+import { createStoreRouter } from './modules/store/store.routes';
 
 export interface CreateAppOptions {
   checkDatabase?: DatabaseHealthCheck;
@@ -129,6 +130,7 @@ export function createApp(options: CreateAppOptions = {}) {
       authRateLimitMax: options.authRateLimitMax,
     }),
   );
+  app.use('/api/v1/store', createStoreRouter());
   app.use('/api/v1/store', createStoreCatalogRouter());
   app.use('/api/v1/customer', createCustomerRouter());
   app.use('/api/v1/pos', createPosRouter());

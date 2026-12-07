@@ -124,4 +124,3 @@ export function ConfirmationModal({
     </div>
   );
 }
-
