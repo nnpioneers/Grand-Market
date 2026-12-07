@@ -468,4 +468,68 @@ describe('Persistent Shopping Cart & Guest-Merge API Integration Tests (PostgreS
     assert.equal(pkgAfter?.stockQty.toString(), '5');
     assert.equal(looseAfter?.stockQty.toString(), '2');
   });
+
+  it('applies Decimal.max idempotently for overlapping items (2 existing + 3 guest -> 3), repeated retries, and stock clamping', async () => {
+    const app = createApp();
+
+    // Seed Customer A's persistent DB cart with quantity 2 of packagedProductId (stock = 5)
+    await request(app)
+      .delete('/api/v1/customer/cart')
+      .set('Authorization', `Bearer ${custAToken}`)
+      .expect(200);
+    await request(app)
+      .post('/api/v1/customer/cart/items')
+      .set('Authorization', `Bearer ${custAToken}`)
+      .send({ productId: packagedProductId, quantity: '2' })
+      .expect(200);
+
+    // 1. Existing quantity 2 + guest quantity 3 -> Decimal.max resolves to 3 (not 5, not 2)
+    const firstMerge = await request(app)
+      .post('/api/v1/customer/cart/merge')
+      .set('Authorization', `Bearer ${custAToken}`)
+      .send({
+        items: [{ productId: packagedProductId, quantity: '3' }],
+      });
+    assert.equal(firstMerge.status, 200);
+    assert.equal(firstMerge.body.data.cart.items[0].quantity, '3.000');
+
+    // 2. Sequential repeated identical merge request does NOT duplicate to 6
+    const repeatMerge = await request(app)
+      .post('/api/v1/customer/cart/merge')
+      .set('Authorization', `Bearer ${custAToken}`)
+      .send({
+        items: [{ productId: packagedProductId, quantity: '3' }],
+      });
+    assert.equal(repeatMerge.status, 200);
+    assert.equal(repeatMerge.body.data.cart.items[0].quantity, '3.000');
+
+    // 3. Lower guest quantity (2) does NOT downgrade existing customer cart quantity (3)
+    const lowerGuestMerge = await request(app)
+      .post('/api/v1/customer/cart/merge')
+      .set('Authorization', `Bearer ${custAToken}`)
+      .send({
+        items: [{ productId: packagedProductId, quantity: '2' }],
+      });
+    assert.equal(lowerGuestMerge.status, 200);
+    assert.equal(lowerGuestMerge.body.data.cart.items[0].quantity, '3.000');
+
+    // 4. Stock limit during merge + concurrent race: requesting 8 against stock 5 clamps cleanly to 5.000
+    const concurrentStockMerges = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        request(app)
+          .post('/api/v1/customer/cart/merge')
+          .set('Authorization', `Bearer ${custAToken}`)
+          .send({
+            items: [{ productId: packagedProductId, quantity: '8' }],
+          }),
+      ),
+    );
+    for (const res of concurrentStockMerges) {
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.cart.items[0].quantity, '5.000');
+      assert.equal(res.body.data.adjustments[0].action, 'CLAMPED');
+      assert.equal(res.body.data.adjustments[0].reason, 'INSUFFICIENT_STOCK');
+      assert.equal(res.body.data.adjustments[0].appliedQty, '5.000');
+    }
+  });
 });

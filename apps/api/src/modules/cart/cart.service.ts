@@ -353,8 +353,11 @@ export class CartService {
 
   /**
    * Idempotently merges anonymous guest-cart entries ({ productId, quantity })
-   * into the customer's persistent DB cart using Math.max semantics so repeated
-   * calls do not multiply quantities, clamping to stock without reserving inventory.
+   * into the customer's persistent DB cart using Decimal.max(existingQty, guestQty):
+   * - E.g. existing 2 + guest 3 -> 3; existing 3 + guest 2 -> 3.
+   * - Repeated or concurrent identical calls never duplicate quantities, while
+   *   higher valid guest quantities are never silently ignored, clamping safely
+   *   to stock and qtyStep without reserving inventory.
    */
   public async mergeGuestCart(
     userId: string,

@@ -31,3 +31,10 @@ All three portals talk over REST (`/api/v1`) to a single Express.js + TypeScript
 
 - Online checkout launches with `COD` and `PAY_AT_STORE` (`STORE_PICKUP`), modeled via `PaymentTransaction` + `PaymentGateway` enum so Razorpay drops in without altering order schemas.
 - `OtpVerification` table is provisioned, while `OTP_PROVIDER=disabled` prevents any fake/hardcoded OTP verification in runtime or production logic.
+
+### ADR-005: Idempotent Guest-Cart Merge (`Decimal.max`) Without Inventory Reservation
+
+- Anonymous Shop visitors keep a local guest cart (`productId`, `quantity`) before signing in. Upon login or registration, `POST /api/v1/customer/cart/merge` merges guest lines into the persisted PostgreSQL `Cart` strictly inside a per-user `SELECT ... FROM carts WHERE id = ... FOR UPDATE` transaction without locking or deducting `Product`/`ProductBatch` stock.
+- When the same `productId` exists in both the persistent DB cart (`existingQty`) and guest cart (`guestQty`), the merge applies `Decimal.max(existingQty, guestQty)` (for example, `existing = 2` and `guest = 3` becomes `3`, while `existing = 3` and `guest = 2` remains `3`).
+- `Decimal.max` guarantees strict idempotency across network retries and concurrent merge calls (zero quantity duplication) without requiring a separate merge-idempotency schema table, while honoring higher newly-selected guest quantities and clamping safely to live `Product.stockQty` and step increments (`minOrderQty`, `qtyStep`).
+- All product prices, GST rates, and delivery thresholds are resolved exclusively from PostgreSQL; any client-supplied price or total fields are rejected by `.strict()` schemas.
