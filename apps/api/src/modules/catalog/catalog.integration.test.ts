@@ -380,6 +380,14 @@ describe('Product & Category Catalog API Integration Tests (PostgreSQL)', () => 
     assert.equal(publicListDraftHidden.body.data[0].costPrice, undefined);
     assert.equal(publicListDraftHidden.body.data[0].trackBatches, undefined);
 
+    // Public ids filter returns only PUBLISHED products in active categories
+    const publicIdsDraftHidden = await request(app).get(
+      `/api/v1/store/products?ids=${riceId},${oilId}`,
+    );
+    assert.equal(publicIdsDraftHidden.status, 200);
+    assert.equal(publicIdsDraftHidden.body.data.length, 1);
+    assert.equal(publicIdsDraftHidden.body.data[0].id, riceId);
+
     // DRAFT slug returns 404 publicly
     const draftDetail = await request(app).get(`/api/v1/store/products/sesame-oil-${runSuffix}`);
     assert.equal(draftDetail.status, 404);

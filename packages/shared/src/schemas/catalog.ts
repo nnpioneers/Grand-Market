@@ -128,6 +128,29 @@ export const PRODUCT_SORT_OPTIONS = [
 ] as const;
 
 export const publicProductQuerySchema = paginationQuerySchema.extend({
+  ids: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => {
+      if (!val) return undefined;
+      const parts = [
+        ...new Set(
+          val
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      ];
+      return parts.length > 0 ? parts : undefined;
+    })
+    .refine(
+      (arr) =>
+        !arr || (arr.length <= 100 && arr.every((id) => z.string().uuid().safeParse(id).success)),
+      {
+        message: 'ids must contain up to 100 valid UUIDs',
+      },
+    ),
   q: z.string().trim().max(120).optional(),
   category: z.string().trim().max(120).optional(),
   featured: z

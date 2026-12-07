@@ -8,7 +8,7 @@
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "lint": "next lint",
-    "test": "tsx --tsconfig tsconfig.test.json --test src/lib/inventory-helpers.test.ts src/lib/storefront-helpers.test.ts src/components/admin/inventory/inventory-components.test.tsx src/components/shop/storefront-components.test.tsx"
+    "test": "tsx --tsconfig tsconfig.test.json --test src/lib/inventory-helpers.test.ts src/lib/storefront-helpers.test.ts src/lib/cart-helpers.test.ts src/components/admin/inventory/inventory-components.test.tsx src/components/shop/storefront-components.test.tsx src/components/shop/cart-components.test.tsx"
   },
   "dependencies": {
     "@grand-market/shared": "*",

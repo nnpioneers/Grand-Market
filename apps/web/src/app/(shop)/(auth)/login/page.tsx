@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Lock } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { getSafeRedirectTarget } from '@/lib/cart-helpers';
 import { useLocale } from '@/lib/i18n-context';
 
 export default function CustomerLoginPage() {
@@ -16,6 +17,11 @@ export default function CustomerLoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [redirectTarget, setRedirectTarget] = useState('/profile');
+
+  useEffect(() => {
+    setRedirectTarget(getSafeRedirectTarget(window.location.search, '/profile'));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +34,7 @@ export default function CustomerLoginPage() {
         setError(res.error?.message ?? 'Unable to sign in');
         return;
       }
-      router.push('/profile');
+      router.push(redirectTarget);
     } catch {
       setError('Cannot reach authentication service');
     } finally {
@@ -111,7 +117,14 @@ export default function CustomerLoginPage() {
 
       <p className="mt-5 text-center text-xs text-slate-600 sm:text-sm">
         {t.auth.noAccount}{' '}
-        <Link href="/register" className="font-semibold text-brand-800 hover:underline">
+        <Link
+          href={
+            redirectTarget !== '/profile'
+              ? `/register?redirect=${encodeURIComponent(redirectTarget)}`
+              : '/register'
+          }
+          className="font-semibold text-brand-800 hover:underline"
+        >
           {t.nav.register}
         </Link>
       </p>

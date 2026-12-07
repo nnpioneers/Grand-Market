@@ -181,6 +181,7 @@ function buildProductOrderBy(sort: string): Prisma.ProductOrderByWithRelationInp
 export interface PublicProductQueryInput {
   page: number;
   limit: number;
+  ids?: string[];
   q?: string;
   category?: string;
   featured?: boolean;
@@ -802,6 +803,10 @@ export class CatalogService {
       status: ProductStatus.PUBLISHED,
       category: { isActive: true },
     };
+
+    if (query.ids && query.ids.length > 0) {
+      where.id = { in: query.ids };
+    }
 
     if (query.category) {
       const categoryFilter = UUID_REGEX.test(query.category)

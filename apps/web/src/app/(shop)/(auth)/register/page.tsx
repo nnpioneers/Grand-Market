@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { AppLocale } from '@grand-market/shared';
 import { UserPlus } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { getSafeRedirectTarget } from '@/lib/cart-helpers';
 import { useLocale } from '@/lib/i18n-context';
 
 export default function CustomerRegisterPage() {
@@ -20,6 +21,11 @@ export default function CustomerRegisterPage() {
   const [preferredLocale, setPreferredLocale] = useState<AppLocale>(locale);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [redirectTarget, setRedirectTarget] = useState('/profile');
+
+  useEffect(() => {
+    setRedirectTarget(getSafeRedirectTarget(window.location.search, '/profile'));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,7 +51,7 @@ export default function CustomerRegisterPage() {
       }
 
       setLocale(preferredLocale);
-      router.push('/profile');
+      router.push(redirectTarget);
     } catch {
       setError('Cannot reach registration service');
     } finally {
@@ -166,7 +172,14 @@ export default function CustomerRegisterPage() {
 
       <p className="mt-5 text-center text-xs text-slate-600 sm:text-sm">
         {t.auth.haveAccount}{' '}
-        <Link href="/login" className="font-semibold text-brand-800 hover:underline">
+        <Link
+          href={
+            redirectTarget !== '/profile'
+              ? `/login?redirect=${encodeURIComponent(redirectTarget)}`
+              : '/login'
+          }
+          className="font-semibold text-brand-800 hover:underline"
+        >
           {t.nav.signIn}
         </Link>
       </p>

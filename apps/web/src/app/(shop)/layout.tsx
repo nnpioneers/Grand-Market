@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import type { StorePublicConfigDto } from '@grand-market/shared';
 import {
   Globe,
   Home,
@@ -16,8 +15,8 @@ import {
   Truck,
   User,
 } from 'lucide-react';
-import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { CartProvider, useCart } from '@/lib/cart-context';
 import { useLocale } from '@/lib/i18n-context';
 import { formatStorefrontTemplate } from '@/lib/storefront-helpers';
 
@@ -26,27 +25,13 @@ function ShopShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { locale, t, toggleLocale } = useLocale();
   const { user, isHydrating } = useAuth();
+  const { storeConfig, itemCount } = useCart();
   const [searchInput, setSearchInput] = useState('');
-  const [storeConfig, setStoreConfig] = useState<StorePublicConfigDto | null>(null);
 
   const isCustomer = !isHydrating && user?.role === 'CUSTOMER';
   const accountHref = isCustomer ? '/profile' : '/login';
-
-  useEffect(() => {
-    let active = true;
-    apiFetch<{ config: StorePublicConfigDto }>('/store/config')
-      .then(({ body }) => {
-        if (active && body.success && body.data?.config) {
-          setStoreConfig(body.data.config);
-        }
-      })
-      .catch(() => {
-        // Non-blocking announcement banner fallback
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const badgeDisplay = itemCount > 99 ? '99+' : String(itemCount);
+  const cartAriaLabel = formatStorefrontTemplate(t.nav.cartBadgeLabel, { count: itemCount });
 
   const handleHeaderSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +94,7 @@ function ShopShell({ children }: { children: React.ReactNode }) {
 
       <header className="sticky top-0 z-40 border-b border-emerald-900/10 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-6">
-          <Link href="/" className="flex min-w-0 items-center gap-2.5">
+          <Link href="/" className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-initial">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-800 text-white shadow-sm">
               <ShoppingBag className="h-5 w-5" aria-hidden="true" />
             </span>
@@ -123,7 +108,7 @@ function ShopShell({ children }: { children: React.ReactNode }) {
 
           <form
             onSubmit={handleHeaderSearch}
-            className="order-3 flex w-full items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 focus-within:border-brand-700 focus-within:bg-white md:order-2 md:max-w-sm md:flex-1 lg:max-w-md"
+            className="order-3 flex w-full items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 focus-within:border-brand-700 focus-within:bg-white md:order-2 md:max-w-[210px] md:flex-1 lg:max-w-sm xl:max-w-md"
           >
             <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
             <input
@@ -144,7 +129,7 @@ function ShopShell({ children }: { children: React.ReactNode }) {
             </button>
           </form>
 
-          <div className="order-2 flex shrink-0 items-center gap-2 md:order-3">
+          <div className="order-2 flex shrink-0 items-center gap-1.5 sm:gap-2 md:order-3">
             <nav className="hidden items-center gap-3 pr-1 text-sm font-semibold text-slate-700 md:flex lg:gap-5 lg:pr-2">
               <Link
                 href="/"
@@ -169,6 +154,27 @@ function ShopShell({ children }: { children: React.ReactNode }) {
                 </Link>
               )}
             </nav>
+
+            <Link
+              href="/cart"
+              aria-label={cartAriaLabel}
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition sm:px-3 sm:text-sm ${
+                pathname === '/cart'
+                  ? 'border-brand-800 bg-emerald-50 text-brand-900'
+                  : 'border-slate-200 bg-white text-slate-800 hover:border-brand-600 hover:text-brand-800'
+              }`}
+            >
+              <ShoppingCart className="h-4 w-4 shrink-0 text-brand-700" aria-hidden="true" />
+              <span className="hidden xl:inline">{t.nav.cart}</span>
+              {itemCount > 0 && (
+                <span
+                  data-testid="header-cart-count"
+                  className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-brand-800 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white tabular-nums-inr"
+                >
+                  {badgeDisplay}
+                </span>
+              )}
+            </Link>
 
             {isCustomer ? (
               <Link
@@ -217,7 +223,11 @@ function ShopShell({ children }: { children: React.ReactNode }) {
                   {t.nav.products}
                 </Link>
               </li>
-              <li className="text-slate-400">{t.storefront.footerCartNote}</li>
+              <li>
+                <Link href="/cart" className="hover:text-brand-800 hover:underline">
+                  {t.nav.cart}
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -282,13 +292,26 @@ function ShopShell({ children }: { children: React.ReactNode }) {
           <LayoutGrid className="h-5 w-5 shrink-0" aria-hidden="true" />
           <span className="max-w-full truncate">{t.nav.products}</span>
         </Link>
-        <span
-          title={t.storefront.footerCartNote}
-          className="flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] text-slate-400 sm:text-[11px]"
+        <Link
+          href="/cart"
+          aria-label={cartAriaLabel}
+          className={`relative flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold sm:text-[11px] ${
+            pathname === '/cart' ? 'text-brand-800' : 'text-slate-600'
+          }`}
         >
-          <ShoppingCart className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="relative inline-flex">
+            <ShoppingCart className="h-5 w-5 shrink-0" aria-hidden="true" />
+            {itemCount > 0 && (
+              <span
+                data-testid="mobile-cart-count"
+                className="absolute -right-2.5 -top-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-brand-800 px-1 py-0.5 text-[9px] font-bold leading-none text-white tabular-nums-inr"
+              >
+                {badgeDisplay}
+              </span>
+            )}
+          </span>
           <span className="max-w-full truncate">{t.nav.cart}</span>
-        </span>
+        </Link>
         <span className="flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] text-slate-400 sm:text-[11px]">
           <Package className="h-5 w-5 shrink-0" aria-hidden="true" />
           <span className="max-w-full truncate">{t.nav.orders}</span>
@@ -306,5 +329,9 @@ function ShopShell({ children }: { children: React.ReactNode }) {
 }
 
 export default function ShopLayout({ children }: { children: React.ReactNode }) {
-  return <ShopShell>{children}</ShopShell>;
+  return (
+    <CartProvider>
+      <ShopShell>{children}</ShopShell>
+    </CartProvider>
+  );
 }

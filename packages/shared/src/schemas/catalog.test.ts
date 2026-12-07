@@ -64,9 +64,12 @@ describe('Catalog Zod schemas', () => {
   });
 
   it('parses public product query filters and sort options', () => {
+    const id1 = '11111111-1111-4111-8111-111111111111';
+    const id2 = '22222222-2222-4222-8222-222222222222';
     const parsed = publicProductQuerySchema.parse({
       page: '2',
       limit: '12',
+      ids: `${id1}, ${id2}, ${id1}`,
       q: 'rice',
       featured: 'true',
       sort: 'best_selling',
@@ -74,7 +77,11 @@ describe('Catalog Zod schemas', () => {
 
     assert.equal(parsed.page, 2);
     assert.equal(parsed.limit, 12);
+    assert.deepEqual(parsed.ids, [id1, id2]);
     assert.equal(parsed.featured, true);
     assert.equal(parsed.sort, 'best_selling');
+
+    const badIds = publicProductQuerySchema.safeParse({ ids: 'not-a-uuid' });
+    assert.equal(badIds.success, false);
   });
 });

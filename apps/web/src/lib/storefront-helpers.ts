@@ -5,6 +5,7 @@ import {
   toQtyString,
   validateProductQuantity,
   type AppLocale,
+  type CartDto,
   type CategoryDto,
   type PublicProductDto,
 } from '@grand-market/shared';
@@ -322,7 +323,7 @@ export async function addToCartAction(options: {
   quantity: string;
   locale: AppLocale;
   msg: StorefrontMessages;
-}): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+}): Promise<{ ok: true; message: string; cart?: CartDto } | { ok: false; error: string }> {
   const { isCustomer, authFetch, product, quantity, locale, msg } = options;
   const check = validateCustomerQuantity(quantity, product, msg);
   if (!check.valid) {
@@ -344,7 +345,7 @@ export async function addToCartAction(options: {
     };
   }
 
-  const { body } = await authFetch('/customer/cart/items', {
+  const { body } = await authFetch<{ cart?: CartDto }>('/customer/cart/items', {
     method: 'POST',
     body: JSON.stringify({
       productId: product.id,
@@ -359,8 +360,14 @@ export async function addToCartAction(options: {
     };
   }
 
+  const updatedCart = body.data?.cart;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gm:cart-updated', { detail: { cart: updatedCart } }));
+  }
+
   return {
     ok: true,
+    cart: updatedCart,
     message: formatStorefrontTemplate(msg.addedToCartCustomer, {
       name: prodName,
       qty: check.displayQty,

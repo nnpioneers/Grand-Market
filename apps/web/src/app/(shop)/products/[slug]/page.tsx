@@ -330,7 +330,17 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
                     aria-hidden="true"
                   />
                 )}
-                <span>{feedback.text}</span>
+                <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+                  <span>{feedback.text}</span>
+                  {feedback.type === 'success' && (
+                    <Link
+                      href="/cart"
+                      className="font-bold text-brand-900 underline hover:text-brand-700"
+                    >
+                      {t.nav.cart}
+                    </Link>
+                  )}
+                </div>
               </div>
             )}
           </form>
