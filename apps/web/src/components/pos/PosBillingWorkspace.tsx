@@ -1,26 +1,31 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   formatINR,
   formatProductQuantity,
-  POS_PAYMENT_METHODS,
   toDecimal,
   type AppLocale,
   type DiscountType,
   type PosBillPreviewDto,
+  type PosHeldBillDto,
   type PosPaymentMethod,
   type PosProductLookupDto,
+  type PosResumeHeldBillResponseDto,
+  type PosSaleDto,
   type PosStaffSessionDto,
 } from '@grand-market/shared';
 import {
   AlertTriangle,
   Banknote,
-  Info,
+  CheckCircle2,
   Loader2,
   Minus,
   Package,
+  PauseCircle,
   Plus,
+  Printer,
   ReceiptText,
   ScanBarcode,
   Search,
@@ -31,7 +36,11 @@ import {
 import {
   addProductToPosDraft,
   formatPosPaymentMethodLabel,
+  formatPosPaymentStatusLabel,
   formatPosProductName,
+  generatePosIdempotencyKey,
+  getAuthorizedPosDiscountCap,
+  POS_BILLING_PAYMENT_METHODS,
   stepPosDraftLineQuantity,
   updatePosDraftLineQuantity,
   type PosDraftLine,
@@ -44,6 +53,9 @@ export interface PosBillingWorkspaceProps {
   locale: AppLocale;
   posMsg: PosMessages;
   authFetch: PublicAuthFetchFn;
+  pendingResumedBill?: PosResumeHeldBillResponseDto | null;
+  onClearPendingResumedBill?: () => void;
+  onSessionRefresh?: () => Promise<void>;
 }
 
 export function PosBillingWorkspace({
@@ -51,6 +63,9 @@ export function PosBillingWorkspace({
   locale,
   posMsg,
   authFetch,
+  pendingResumedBill = null,
+  onClearPendingResumedBill,
+  onSessionRefresh,
 }: PosBillingWorkspaceProps) {
   const barcodeInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -78,6 +93,14 @@ export function PosBillingWorkspace({
   const [preview, setPreview] = useState<PosBillPreviewDto | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const [holdLabel, setHoldLabel] = useState('');
+  const [holdingBill, setHoldingBill] = useState(false);
+  const [settlingBill, setSettlingBill] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [activeHeldBill, setActiveHeldBill] = useState<PosHeldBillDto | null>(null);
+  const [settledSale, setSettledSale] = useState<PosSaleDto | null>(null);
+  const checkoutKeyRef = useRef<string | null>(null);
 
   const runCatalogSearch = useCallback(
     async (queryText: string, stockFilter: boolean) => {
@@ -111,6 +134,57 @@ export function PosBillingWorkspace({
   useEffect(() => {
     void runCatalogSearch('', inStockOnly);
   }, [runCatalogSearch, inStockOnly]);
+
+  // Hydrate resumed held bill passed via PosSessionContext
+  useEffect(() => {
+    if (!pendingResumedBill) return;
+    let active = true;
+    const hydrateResumed = async () => {
+      try {
+        const lookups = await Promise.all(
+          pendingResumedBill.heldBill.items.map(async (item) => {
+            const { body } = await authFetch<{ product: PosProductLookupDto }>(
+              `/pos/products/lookup?productId=${encodeURIComponent(item.productId)}`,
+            );
+            return { item, product: body.success ? body.data?.product : undefined };
+          }),
+        );
+        if (!active) return;
+
+        const hydratedLines: PosDraftLine[] = [];
+        for (const entry of lookups) {
+          if (entry.product) {
+            hydratedLines.push({
+              product: entry.product,
+              quantity: entry.item.quantity,
+              discountAmount: entry.item.discountAmount ?? '0.00',
+            });
+          }
+        }
+        checkoutKeyRef.current = null;
+        setDraftLines(hydratedLines);
+        setDiscountType(pendingResumedBill.heldBill.discount.type);
+        setDiscountValue(pendingResumedBill.heldBill.discount.value);
+        setHoldLabel(pendingResumedBill.heldBill.label ?? '');
+        setActiveHeldBill(pendingResumedBill.heldBill);
+        setPreview(pendingResumedBill.preview);
+        setSettledSale(null);
+        setCheckoutError(null);
+        setDraftError(null);
+      } finally {
+        onClearPendingResumedBill?.();
+      }
+    };
+    void hydrateResumed();
+    return () => {
+      active = false;
+    };
+  }, [pendingResumedBill, authFetch, onClearPendingResumedBill]);
+
+  // Reset per-attempt idempotency key whenever draft or payment terms change
+  useEffect(() => {
+    checkoutKeyRef.current = null;
+  }, [draftLines, discountType, discountValue, paymentMethod, cashReceived, activeHeldBill]);
 
   // Recalculate server-authoritative preview whenever draft or bill options change
   useEffect(() => {
@@ -259,14 +333,108 @@ export function PosBillingWorkspace({
 
   const handleClearDraft = () => {
     setDraftError(null);
+    setCheckoutError(null);
     setDraftLines([]);
     setDiscountType('NONE');
     setDiscountValue('0.00');
     setCashReceived('');
+    setHoldLabel('');
+    setActiveHeldBill(null);
+    checkoutKeyRef.current = null;
   };
 
-  const counterName = staff.employeeProfile?.assignedCounter ?? posMsg.unassignedCounter;
+  const handleHoldBill = async () => {
+    if (draftLines.length === 0 || !staff.activeShift) return;
+    setCheckoutError(null);
+    setHoldingBill(true);
+    try {
+      const { body } = await authFetch<{ heldBill: PosHeldBillDto }>('/pos/held-bills', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: holdLabel.trim() || undefined,
+          customerId: activeHeldBill?.customerId ?? undefined,
+          items: draftLines.map((line) => ({
+            productId: line.product.id,
+            quantity: line.quantity,
+            unitType: line.product.unitType,
+            discountAmount: line.discountAmount,
+          })),
+          discount: {
+            type: discountType,
+            value: discountType === 'NONE' ? '0.00' : discountValue.trim() || '0.00',
+          },
+        }),
+      });
+      if (!body.success || !body.data?.heldBill) {
+        setCheckoutError(body.error?.message ?? posMsg.previewError);
+        return;
+      }
+      handleClearDraft();
+      setSettledSale(null);
+      await onSessionRefresh?.();
+    } catch {
+      setCheckoutError(posMsg.networkError);
+    } finally {
+      setHoldingBill(false);
+    }
+  };
+
+  const handleCompleteBill = async () => {
+    if (draftLines.length === 0 || !staff.activeShift) return;
+    setCheckoutError(null);
+    setSettlingBill(true);
+    if (!checkoutKeyRef.current) {
+      checkoutKeyRef.current = generatePosIdempotencyKey();
+    }
+    try {
+      const { body } = await authFetch<{ bill: PosSaleDto; isIdempotentReplay: boolean }>(
+        '/pos/bills',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            idempotencyKey: checkoutKeyRef.current,
+            shiftId: staff.activeShift.id,
+            ...(activeHeldBill ? { heldBillId: activeHeldBill.id } : {}),
+            items: draftLines.map((line) => ({
+              productId: line.product.id,
+              quantity: line.quantity,
+              unitType: line.product.unitType,
+              discountAmount: line.discountAmount,
+            })),
+            discount: {
+              type: discountType,
+              value: discountType === 'NONE' ? '0.00' : discountValue.trim() || '0.00',
+            },
+            paymentMethod,
+            ...(paymentMethod === 'CASH' && cashReceived.trim()
+              ? { cashReceived: cashReceived.trim() }
+              : {}),
+          }),
+        },
+      );
+
+      if (!body.success || !body.data?.bill) {
+        setCheckoutError(body.error?.message ?? posMsg.previewError);
+        return;
+      }
+
+      const completedSale = body.data.bill;
+      handleClearDraft();
+      setSettledSale(completedSale);
+      await Promise.all([onSessionRefresh?.(), runCatalogSearch(searchInput, inStockOnly)]);
+    } catch {
+      setCheckoutError(posMsg.networkError);
+    } finally {
+      setSettlingBill(false);
+    }
+  };
+
+  const counterName =
+    staff.activeShift?.counterName ??
+    staff.employeeProfile?.assignedCounter ??
+    posMsg.unassignedCounter;
   const previewLineMap = new Map((preview?.lines ?? []).map((l) => [l.productId, l]));
+  const authorizedDiscountCap = getAuthorizedPosDiscountCap(staff);
 
   return (
     <div className="space-y-5">
@@ -316,6 +484,24 @@ export function PosBillingWorkspace({
             </span>
           </div>
         </div>
+
+        {!staff.activeShift && (
+          <div
+            role="alert"
+            className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700/80 bg-amber-950/60 px-3.5 py-2.5 text-xs font-semibold text-amber-200"
+          >
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{posMsg.noActiveShiftAlert}</span>
+            </span>
+            <Link
+              href="/pos/shifts"
+              className="inline-flex min-h-[34px] items-center rounded-lg bg-amber-600 px-3 text-xs font-bold text-white hover:bg-amber-500"
+            >
+              {posMsg.openShiftQuickLink}
+            </Link>
+          </div>
+        )}
 
         {!staff.store.isStoreOpen && (
           <div
@@ -648,7 +834,7 @@ export function PosBillingWorkspace({
               </p>
             )}
 
-            {/* Discount + Payment Preview Controls */}
+            {/* Discount + Payment Controls */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label
@@ -675,6 +861,8 @@ export function PosBillingWorkspace({
 
                   {discountType !== 'NONE' && (
                     <input
+                      id="pos-discount-value"
+                      name="discountValue"
                       aria-label={posMsg.discountValueLabel}
                       type="text"
                       inputMode="decimal"
@@ -684,19 +872,24 @@ export function PosBillingWorkspace({
                     />
                   )}
                 </div>
+                <p className="text-[11px] text-slate-400">
+                  {formatStorefrontTemplate(posMsg.discountCapNote, {
+                    percent: authorizedDiscountCap,
+                  })}
+                </p>
               </div>
 
               <div className="space-y-1">
                 <span className="block text-xs font-semibold text-slate-300">
                   {posMsg.paymentMethodLabel}
                 </span>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {POS_PAYMENT_METHODS.map((pm) => (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {POS_BILLING_PAYMENT_METHODS.map((pm) => (
                     <button
                       key={pm}
                       type="button"
                       onClick={() => setPaymentMethod(pm)}
-                      className={`min-h-[40px] rounded-xl border px-1 text-[11px] font-bold transition ${
+                      className={`min-h-[40px] rounded-xl border px-1 text-xs font-bold transition ${
                         paymentMethod === pm
                           ? 'border-brand-500 bg-brand-600 text-white'
                           : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -706,6 +899,9 @@ export function PosBillingWorkspace({
                     </button>
                   ))}
                 </div>
+                {paymentMethod !== 'CASH' && (
+                  <p className="text-[11px] text-slate-400">{posMsg.paymentPendingInfo}</p>
+                )}
               </div>
             </div>
 
@@ -720,6 +916,7 @@ export function PosBillingWorkspace({
                   </label>
                   <input
                     id="pos-cash-received"
+                    name="cashReceived"
                     type="text"
                     inputMode="decimal"
                     value={cashReceived}
@@ -779,13 +976,123 @@ export function PosBillingWorkspace({
               </div>
             </dl>
 
-            {/* Phase 5.1 Honest Scope Notice */}
-            <div className="rounded-xl border border-emerald-800/60 bg-emerald-950/30 p-3 text-xs text-emerald-100">
-              <p className="flex items-center gap-1.5 font-bold text-emerald-300">
-                <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{posMsg.settlementLockedTitle}</span>
-              </p>
-              <p className="mt-1 leading-relaxed text-slate-300">{posMsg.settlementLockedBody}</p>
+            {/* Hold Note + Action Settlement Controls */}
+            {activeHeldBill && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+                <span className="font-semibold">
+                  {formatStorefrontTemplate(posMsg.resumedHeldBadge, {
+                    holdNumber: activeHeldBill.holdNumber,
+                  })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveHeldBill(null)}
+                  className="font-bold text-amber-300 underline hover:text-white"
+                >
+                  {posMsg.clearResumedHold}
+                </button>
+              </div>
+            )}
+
+            {checkoutError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-800 bg-rose-950/70 px-3 py-2 text-xs font-medium text-rose-200"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{checkoutError}</span>
+              </div>
+            )}
+
+            {settledSale && (
+              <div
+                role="status"
+                className="space-y-2.5 rounded-xl border border-emerald-700 bg-emerald-950/50 p-3.5 text-xs text-emerald-100"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 font-bold text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {formatStorefrontTemplate(posMsg.billSettledSuccess, {
+                        invoice: settledSale.invoiceNumber,
+                      })}
+                    </span>
+                  </p>
+                  <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
+                    {formatPosPaymentStatusLabel(settledSale.paymentStatus, posMsg)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-200">
+                  <span>
+                    {posMsg.netPayableLabel}:{' '}
+                    <strong className="text-white tabular-nums-inr">
+                      {formatINR(settledSale.totalAmount)}
+                    </strong>
+                    {settledSale.changeGiven && (
+                      <>
+                        {' • '}
+                        {posMsg.changeDueLabel}:{' '}
+                        <strong className="text-emerald-300 tabular-nums-inr">
+                          {formatINR(settledSale.changeGiven)}
+                        </strong>
+                      </>
+                    )}
+                  </span>
+
+                  <Link
+                    href={`/pos/receipts/${settledSale.id}`}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-500"
+                  >
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{posMsg.viewReceiptButton}</span>
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2.5 border-t border-slate-800 pt-3">
+              <input
+                id="pos-hold-label"
+                name="holdLabel"
+                aria-label={posMsg.holdBillLabelInput}
+                type="text"
+                value={holdLabel}
+                onChange={(e) => setHoldLabel(e.target.value)}
+                placeholder={posMsg.holdBillLabelPlaceholder}
+                className="min-h-[38px] w-full rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs text-white outline-none placeholder:text-slate-500 focus:border-brand-500"
+              />
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={
+                    !staff.activeShift || draftLines.length === 0 || holdingBill || settlingBill
+                  }
+                  onClick={() => void handleHoldBill()}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-700/80 bg-amber-950/40 px-4 text-xs font-bold text-amber-200 transition hover:bg-amber-950 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <PauseCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>{holdingBill ? posMsg.holdingBill : posMsg.holdBillButton}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={
+                    !staff.activeShift ||
+                    draftLines.length === 0 ||
+                    settlingBill ||
+                    holdingBill ||
+                    Boolean(preview?.summary.hasBlockingStockIssues) ||
+                    (paymentMethod === 'CASH' &&
+                      (!cashReceived.trim() || preview?.summary.isCashSufficient === false))
+                  }
+                  onClick={() => void handleCompleteBill()}
+                  className="inline-flex min-h-[44px] flex-[2] items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-bold text-white transition hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>{settlingBill ? posMsg.completingBill : posMsg.completeBillButton}</span>
+                </button>
+              </div>
             </div>
           </section>
         </div>

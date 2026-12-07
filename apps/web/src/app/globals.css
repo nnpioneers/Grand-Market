@@ -22,3 +22,49 @@
 .tabular-nums-inr {
   font-variant-numeric: tabular-nums;
 }
+
+/* POS Thermal Receipt Print Layout (58mm / 80mm support) */
+.pos-receipt-sheet[data-paper='58mm'] {
+  width: 100%;
+  max-width: 58mm;
+}
+
+.pos-receipt-sheet[data-paper='80mm'] {
+  width: 100%;
+  max-width: 80mm;
+}
+
+@media print {
+  @page {
+    margin: 3mm;
+    size: auto;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: visible !important;
+  }
+
+  .pos-receipt-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .pos-receipt-sheet[data-paper='58mm'] {
+    width: 58mm !important;
+    max-width: 58mm !important;
+  }
+
+  .pos-receipt-sheet[data-paper='80mm'] {
+    width: 80mm !important;
+    max-width: 80mm !important;
+  }
+}

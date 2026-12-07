@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { DISCOUNT_TYPES, POS_PAYMENT_METHODS, POS_SALE_STATUSES, UNIT_TYPES } from '../types/enums';
+import {
+  DISCOUNT_TYPES,
+  POS_CASH_MOVEMENT_TYPES,
+  POS_HELD_BILL_STATUSES,
+  POS_PAYMENT_METHODS,
+  POS_SALE_STATUSES,
+  POS_SHIFT_STATUSES,
+  UNIT_TYPES,
+} from '../types/enums';
 import { decimalStringSchema, paginationQuerySchema, quantityStringSchema } from './common';
 
 export const posProductLookupQuerySchema = z
@@ -80,6 +88,7 @@ export const posCreateBillSchema = z
       .max(100, 'Idempotency key cannot exceed 100 characters')
       .regex(/^[A-Za-z0-9._:-]+$/, 'Invalid idempotency key format'),
     shiftId: z.string().uuid('Valid shiftId is required').optional(),
+    heldBillId: z.string().uuid('Valid heldBillId is required').optional(),
     customerId: z
       .string()
       .uuid('Valid customerId is required')
@@ -101,6 +110,7 @@ export const posBillingHistoryQuerySchema = paginationQuerySchema.extend({
   status: z.enum(POS_SALE_STATUSES).optional(),
   paymentMethod: z.enum(POS_PAYMENT_METHODS).optional(),
   cashierId: z.string().uuid('Valid cashierId UUID is required').optional(),
+  shiftId: z.string().uuid('Valid shiftId UUID is required').optional(),
   fromDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'fromDate must use YYYY-MM-DD format')
@@ -109,4 +119,98 @@ export const posBillingHistoryQuerySchema = paginationQuerySchema.extend({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'toDate must use YYYY-MM-DD format')
     .optional(),
+});
+
+export const posOpenShiftSchema = z
+  .object({
+    counterName: z.string().trim().min(1, 'Counter name cannot be empty').max(60).optional(),
+    openingCash: decimalStringSchema('Opening cash'),
+  })
+  .strict();
+
+export const posCashMovementSchema = z
+  .object({
+    type: z.enum(POS_CASH_MOVEMENT_TYPES),
+    amount: decimalStringSchema('Cash movement amount').refine((val) => Number(val) > 0, {
+      message: 'Cash movement amount must be greater than 0.00',
+    }),
+    reason: z
+      .string()
+      .trim()
+      .min(3, 'Reason must be at least 3 characters')
+      .max(300, 'Reason cannot exceed 300 characters'),
+  })
+  .strict();
+
+export const posCloseShiftSchema = z
+  .object({
+    countedCash: decimalStringSchema('Counted closing cash'),
+    closingNote: z.string().trim().max(500, 'Closing note cannot exceed 500 characters').optional(),
+  })
+  .strict();
+
+export const posShiftListQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(POS_SHIFT_STATUSES).optional(),
+  cashierId: z.string().uuid('Valid cashierId UUID is required').optional(),
+  fromDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'fromDate must use YYYY-MM-DD format')
+    .optional(),
+  toDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'toDate must use YYYY-MM-DD format')
+    .optional(),
+});
+
+export const posCreateHeldBillSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .max(120, 'Label cannot exceed 120 characters')
+      .optional()
+      .nullable()
+      .transform((v) => (v === null || v === '' ? undefined : v)),
+    customerId: z
+      .string()
+      .uuid('Valid customerId is required')
+      .optional()
+      .nullable()
+      .transform((v) => (v === null ? undefined : v)),
+    items: z
+      .array(posBillItemInputSchema)
+      .min(1, 'At least one item is required to hold a bill')
+      .max(200, 'Cannot hold more than 200 items'),
+    discount: posDiscountInputSchema.optional().default({ type: 'NONE', value: '0.00' }),
+  })
+  .strict();
+
+export const posUpdateHeldBillSchema = posCreateHeldBillSchema.extend({
+  expectedVersion: z.number().int().positive('expectedVersion must be a positive integer'),
+});
+
+export const posResumeHeldBillSchema = z
+  .object({
+    expectedVersion: z.number().int().positive('expectedVersion must be a positive integer'),
+  })
+  .strict();
+
+export const posCancelHeldBillSchema = z
+  .object({
+    expectedVersion: z
+      .number()
+      .int()
+      .positive('expectedVersion must be a positive integer')
+      .optional(),
+    reason: z
+      .string()
+      .trim()
+      .min(3, 'Cancellation reason must be at least 3 characters')
+      .max(300, 'Cancellation reason cannot exceed 300 characters'),
+  })
+  .strict();
+
+export const posHeldBillListQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(POS_HELD_BILL_STATUSES).optional(),
+  shiftId: z.string().uuid('Valid shiftId UUID is required').optional(),
 });

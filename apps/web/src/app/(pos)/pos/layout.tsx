@@ -39,9 +39,9 @@ function PosShell({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     { href: '/pos', label: posMsg.navBilling, icon: ReceiptText, upcoming: false },
-    { href: '/pos/held', label: posMsg.navHeldBills, icon: PauseCircle, upcoming: true },
+    { href: '/pos/held', label: posMsg.navHeldBills, icon: PauseCircle, upcoming: false },
     { href: '/pos/history', label: posMsg.navHistory, icon: History, upcoming: false },
-    { href: '/pos/shifts', label: posMsg.navShifts, icon: Clock, upcoming: true },
+    { href: '/pos/shifts', label: posMsg.navShifts, icon: Clock, upcoming: false },
   ];
 
   const renderBody = () => {
@@ -79,8 +79,8 @@ function PosShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-900 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-950">
+    <div className="flex min-h-screen flex-col bg-slate-900 text-slate-100 print:min-h-0 print:bg-white print:text-black">
+      <header className="border-b border-slate-800 bg-slate-950 print:hidden">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             {isStaffSession && !isLoginRoute && (
@@ -133,6 +133,7 @@ function PosShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={handleLogout}
+                  aria-label={posMsg.signOut}
                   className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-200 hover:bg-slate-800"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
@@ -221,7 +222,9 @@ function PosShell({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-5 sm:px-6">{renderBody()}</main>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-5 sm:px-6 print:max-w-none print:p-0">
+        {renderBody()}
+      </main>
     </div>
   );
 }

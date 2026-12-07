@@ -128,11 +128,71 @@ export function calculatePosBillSummary(input: PosBillSummaryInput): PosBillCalc
       roundOff: toMoneyString(roundOff),
       totalAmount: toMoneyString(totalAmount),
       paymentMethod,
-      paymentStatus: 'PENDING',
+      paymentStatus: calculatePosPaymentStatus(paymentMethod),
       cashReceived: cashReceivedStr,
       changeDue: changeDueStr,
       isCashSufficient,
       hasBlockingStockIssues: Boolean(input.hasBlockingStockIssues),
     },
   };
+}
+
+/**
+ * Computes initial PaymentStatus for POS sales:
+ * - CASH is paid immediately at the register (`PAID`).
+ * - CARD and UPI without external gateway settlement remain honest `PENDING` until reconciled/verified.
+ */
+export function calculatePosPaymentStatus(paymentMethod: PosPaymentMethod): 'PAID' | 'PENDING' {
+  return paymentMethod === 'CASH' ? 'PAID' : 'PENDING';
+}
+
+export interface PosShiftCashInput {
+  openingCash: DecimalInput;
+  cashSalesTotal: DecimalInput;
+  cashInTotal: DecimalInput;
+  cashOutTotal: DecimalInput;
+  refundsTotal: DecimalInput;
+}
+
+/**
+ * Computes expected drawer cash deterministically:
+ * expectedCash = openingCash + cashSalesTotal + cashInTotal - cashOutTotal - refundsTotal
+ */
+export function calculateExpectedShiftCash(input: PosShiftCashInput): string {
+  const expected = roundMoney(input.openingCash)
+    .plus(roundMoney(input.cashSalesTotal))
+    .plus(roundMoney(input.cashInTotal))
+    .minus(roundMoney(input.cashOutTotal))
+    .minus(roundMoney(input.refundsTotal));
+  return toMoneyString(expected);
+}
+
+/**
+ * Computes closing cash variance deterministically:
+ * variance = countedCash - expectedCash
+ */
+export function calculateShiftVariance(
+  expectedCash: DecimalInput,
+  countedCash: DecimalInput,
+): string {
+  const variance = roundMoney(countedCash).minus(roundMoney(expectedCash));
+  return toMoneyString(variance);
+}
+
+/**
+ * Computes effective percentage discount over the pre-discount gross amount (totalAmount + totalDiscountAmount).
+ */
+export function computeEffectivePosDiscountPercent(
+  totalDiscountAmount: DecimalInput,
+  payableTotalAmount: DecimalInput,
+): string {
+  const discountDec = roundMoney(totalDiscountAmount);
+  if (discountDec.lte(0)) {
+    return '0.00';
+  }
+  const grossDec = roundMoney(payableTotalAmount).plus(discountDec);
+  if (grossDec.lte(0)) {
+    return '0.00';
+  }
+  return toMoneyString(discountDec.times(100).dividedBy(grossDec));
 }

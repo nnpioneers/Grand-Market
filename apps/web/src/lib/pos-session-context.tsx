@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { PosStaffSessionDto } from '@grand-market/shared';
+import type { PosResumeHeldBillResponseDto, PosStaffSessionDto } from '@grand-market/shared';
 import { useAuth } from './auth-context';
 import { canAccessPosRole } from './pos-helpers';
 
@@ -11,6 +11,9 @@ interface PosSessionContextValue {
   unauthorized: boolean;
   error: string | null;
   refreshSession: () => Promise<void>;
+  pendingResumedBill: PosResumeHeldBillResponseDto | null;
+  setPendingResumedBill: (resumed: PosResumeHeldBillResponseDto | null) => void;
+  clearPendingResumedBill: () => void;
 }
 
 const PosSessionContext = createContext<PosSessionContextValue | null>(null);
@@ -21,6 +24,9 @@ export function PosSessionProvider({ children }: { children: React.ReactNode }) 
   const [loading, setLoading] = useState(true);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingResumedBill, setPendingResumedBill] = useState<PosResumeHeldBillResponseDto | null>(
+    null,
+  );
 
   const isStaffRole = !isHydrating && canAccessPosRole(user?.role);
 
@@ -70,6 +76,10 @@ export function PosSessionProvider({ children }: { children: React.ReactNode }) 
     void refreshSession();
   }, [isHydrating, isStaffRole, refreshSession]);
 
+  const clearPendingResumedBill = useCallback(() => {
+    setPendingResumedBill(null);
+  }, []);
+
   return (
     <PosSessionContext.Provider
       value={{
@@ -78,6 +88,9 @@ export function PosSessionProvider({ children }: { children: React.ReactNode }) 
         unauthorized,
         error,
         refreshSession,
+        pendingResumedBill,
+        setPendingResumedBill,
+        clearPendingResumedBill,
       }}
     >
       {children}

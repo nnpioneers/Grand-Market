@@ -1,6 +1,8 @@
 import type {
   DiscountType,
   PaymentStatus,
+  PosCashMovementType,
+  PosHeldBillStatus,
   PosPaymentMethod,
   PosSaleStatus,
   PosShiftStatus,
@@ -15,32 +17,83 @@ export type PosPermission =
   | 'pos:catalog:read'
   | 'pos:billing:preview'
   | 'pos:billing:create'
+  | 'pos:billing:discount'
+  | 'pos:billing:discount:override'
   | 'pos:billing:history:own'
   | 'pos:billing:history:all'
-  | 'pos:shift:manage';
+  | 'pos:shift:manage'
+  | 'pos:shift:read:all'
+  | 'pos:cash_movement:manage'
+  | 'pos:held:manage'
+  | 'pos:receipt:reprint';
+
+export interface PosCashMovementDto {
+  id: string;
+  shiftId: string;
+  type: PosCashMovementType;
+  amount: string;
+  reason: string;
+  actorUserId: string;
+  actorName: string | null;
+  createdAt: string;
+}
 
 export interface PosShiftSummaryDto {
   id: string;
   cashierId: string;
+  cashierName: string | null;
   counterName: string;
   openingCash: string;
+  cashSalesTotal: string;
+  nonCashSalesTotal: string;
+  cashInTotal: string;
+  cashOutTotal: string;
+  refundsTotal: string;
+  currentExpectedCash: string;
   expectedCash: string | null;
   countedCash: string | null;
   variance: string | null;
+  closingNote: string | null;
   status: PosShiftStatus;
+  heldBillsCount: number;
+  salesCount: number;
   openedAt: string;
   closedAt: string | null;
+}
+
+export interface PosShiftDetailDto extends PosShiftSummaryDto {
+  movements: PosCashMovementDto[];
+}
+
+export interface PosOpenShiftRequestDto {
+  counterName?: string;
+  openingCash: string;
+}
+
+export interface PosCashMovementRequestDto {
+  type: PosCashMovementType;
+  amount: string;
+  reason: string;
+}
+
+export interface PosCloseShiftRequestDto {
+  countedCash: string;
+  closingNote?: string;
 }
 
 export interface PosStoreSummaryDto {
   storeNameEn: string;
   storeNameTa: string;
+  address: string;
+  phone: string;
   gstin: string | null;
   currencyCode: string;
   currencySymbol: string;
   isStoreOpen: boolean;
   receiptHeader: string | null;
   receiptFooter: string | null;
+  maxPosStaffDiscountPercent: string;
+  maxPosDiscountPercent: string;
 }
 
 export interface PosStaffSessionDto {
@@ -110,6 +163,7 @@ export interface PosBillPreviewRequestDto {
 export interface PosCreateBillRequestDto {
   idempotencyKey: string;
   shiftId?: string;
+  heldBillId?: string;
   customerId?: string | null;
   items: PosBillItemInputDto[];
   discount?: PosBillDiscountInputDto;
@@ -179,6 +233,16 @@ export interface PosSaleItemDto {
   lineTotal: string;
 }
 
+export interface PosSaleStatusHistoryDto {
+  id: string;
+  fromStatus: PosSaleStatus | null;
+  toStatus: PosSaleStatus;
+  changedByUserId: string | null;
+  changedByName: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
 export interface PosSaleSummaryDto {
   id: string;
   invoiceNumber: string;
@@ -197,6 +261,7 @@ export interface PosSaleSummaryDto {
   roundOff: string;
   totalAmount: string;
   paymentMethod: PosPaymentMethod;
+  paymentStatus: PaymentStatus;
   cashReceived: string | null;
   changeGiven: string | null;
   status: PosSaleStatus;
@@ -206,4 +271,61 @@ export interface PosSaleSummaryDto {
 
 export interface PosSaleDto extends PosSaleSummaryDto {
   items: PosSaleItemDto[];
+  statusHistory?: PosSaleStatusHistoryDto[];
+}
+
+export interface PosHeldBillDto {
+  id: string;
+  holdNumber: string;
+  shiftId: string;
+  counterName: string | null;
+  cashierId: string;
+  cashierName: string | null;
+  customerId: string | null;
+  label: string | null;
+  items: PosBillItemInputDto[];
+  discount: PosBillDiscountInputDto;
+  status: PosHeldBillStatus;
+  version: number;
+  cancelReason: string | null;
+  itemCount: number;
+  createdAt: string;
+  updatedAt: string;
+  resumedAt: string | null;
+  cancelledAt: string | null;
+}
+
+export interface PosCreateHeldBillRequestDto {
+  label?: string | null;
+  customerId?: string | null;
+  items: PosBillItemInputDto[];
+  discount?: PosBillDiscountInputDto;
+}
+
+export interface PosUpdateHeldBillRequestDto {
+  expectedVersion: number;
+  label?: string | null;
+  customerId?: string | null;
+  items: PosBillItemInputDto[];
+  discount?: PosBillDiscountInputDto;
+}
+
+export interface PosResumeHeldBillRequestDto {
+  expectedVersion: number;
+}
+
+export interface PosCancelHeldBillRequestDto {
+  expectedVersion?: number;
+  reason: string;
+}
+
+export interface PosResumeHeldBillResponseDto {
+  heldBill: PosHeldBillDto;
+  preview: PosBillPreviewDto;
+}
+
+export interface PosReceiptDto {
+  sale: PosSaleDto;
+  store: PosStoreSummaryDto;
+  printedAt: string;
 }

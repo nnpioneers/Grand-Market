@@ -1,141 +1,78 @@
-import { PosShiftStatus, Prisma, ProductStatus, UserRole } from '@prisma/client';
+import crypto from 'node:crypto';
 import {
-  calculatePosBillSummary,
+  PaymentGateway,
+  PosHeldBillStatus,
+  PosSaleStatus,
+  PosShiftStatus,
+  Prisma,
+  ProductStatus,
+  UserRole,
+} from '@prisma/client';
+import {
+  computeEffectivePosDiscountPercent,
+  roundMoney,
   toDecimal,
-  toMoneyString,
-  toQtyString,
-  validateProductQuantity,
   type PaginatedResultDto,
   type PosBillPreviewDto,
-  type PosBillPreviewLineDto,
   type PosBillPreviewRequestDto,
+  type PosCreateBillRequestDto,
   type PosPaymentMethod,
   type PosProductLookupDto,
+  type PosReceiptDto,
   type PosSaleDto,
-  type PosSaleStatus,
   type PosSaleSummaryDto,
-  type PosShiftSummaryDto,
   type PosStaffSessionDto,
-  type PosStoreSummaryDto,
 } from '@grand-market/shared';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../utils/app-error';
+import { InventoryService } from '../inventory/inventory.service';
+import {
+  POS_PRODUCT_SELECT,
+  POS_SALE_DETAIL_INCLUDE,
+  UUID_REGEX,
+  getPosStoreSummary,
+  toPosProductLookupDto,
+  toPosSaleDto,
+  toPosSaleSummaryDto,
+  toPosShiftSummaryDto,
+} from './pos.mappers';
 import { getPosPermissionsForRole, hasPosPermission } from './pos.permissions';
+import type { PosActor } from './pos.shift.service';
+import { computePosBillPreview } from './pos.validation';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const POS_PRODUCT_SELECT = {
-  id: true,
-  sku: true,
-  barcode: true,
-  slug: true,
-  nameEn: true,
-  nameTa: true,
-  brand: true,
-  productType: true,
-  unitType: true,
-  unitLabel: true,
-  allowDecimalQty: true,
-  minOrderQty: true,
-  qtyStep: true,
-  mrp: true,
-  sellingPrice: true,
-  gstRatePercent: true,
-  isTaxInclusive: true,
-  stockQty: true,
-  category: {
-    select: {
-      id: true,
-      slug: true,
-      nameEn: true,
-      nameTa: true,
-    },
-  },
-} satisfies Prisma.ProductSelect;
-
-type SelectedPosProduct = Prisma.ProductGetPayload<{ select: typeof POS_PRODUCT_SELECT }>;
-
-function toPosProductLookupDto(row: SelectedPosProduct): PosProductLookupDto {
-  const stockNum = Number(row.stockQty.toString());
-  return {
-    id: row.id,
-    sku: row.sku,
-    barcode: row.barcode,
-    slug: row.slug,
-    nameEn: row.nameEn,
-    nameTa: row.nameTa,
-    brand: row.brand,
-    productType: row.productType,
-    unitType: row.unitType,
-    unitLabel: row.unitLabel,
-    allowDecimalQty: row.allowDecimalQty,
-    minOrderQty: toQtyString(row.minOrderQty.toString()),
-    qtyStep: toQtyString(row.qtyStep.toString()),
-    mrp: toMoneyString(row.mrp.toString()),
-    sellingPrice: toMoneyString(row.sellingPrice.toString()),
-    gstRatePercent: toMoneyString(row.gstRatePercent.toString()),
-    isTaxInclusive: row.isTaxInclusive,
-    stockQty: toQtyString(row.stockQty.toString()),
-    inStock: stockNum > 0,
-    category: row.category,
-  };
+function generatePosInvoiceNumber(): string {
+  const datePart = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+  const randPart = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `GM-POS-${datePart}-${randPart}`;
 }
 
-function toPosShiftSummaryDto(row: {
-  id: string;
-  cashierId: string;
-  counterName: string;
-  openingCash: Prisma.Decimal;
-  expectedCash: Prisma.Decimal | null;
-  countedCash: Prisma.Decimal | null;
-  variance: Prisma.Decimal | null;
-  status: PosShiftStatus;
-  openedAt: Date;
-  closedAt: Date | null;
-}): PosShiftSummaryDto {
-  return {
-    id: row.id,
-    cashierId: row.cashierId,
-    counterName: row.counterName,
-    openingCash: toMoneyString(row.openingCash.toString()),
-    expectedCash: row.expectedCash ? toMoneyString(row.expectedCash.toString()) : null,
-    countedCash: row.countedCash ? toMoneyString(row.countedCash.toString()) : null,
-    variance: row.variance ? toMoneyString(row.variance.toString()) : null,
-    status: row.status,
-    openedAt: row.openedAt.toISOString(),
-    closedAt: row.closedAt ? row.closedAt.toISOString() : null,
+function buildBillRequestHash(input: PosCreateBillRequestDto): string {
+  const canonical = {
+    shiftId: input.shiftId ?? null,
+    heldBillId: input.heldBillId ?? null,
+    customerId: input.customerId ?? null,
+    paymentMethod: input.paymentMethod,
+    cashReceived:
+      input.paymentMethod === 'CASH' && input.cashReceived !== undefined
+        ? roundMoney(input.cashReceived).toFixed(2)
+        : null,
+    discount: {
+      type: input.discount?.type ?? 'NONE',
+      value: roundMoney(input.discount?.value ?? '0.00').toFixed(2),
+    },
+    items: input.items.map((item) => ({
+      productId: item.productId,
+      quantity: toDecimal(item.quantity).toFixed(3),
+      unitType: item.unitType ?? null,
+      discountAmount: roundMoney(item.discountAmount ?? '0.00').toFixed(2),
+    })),
   };
+
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
 export class PosService {
-  private async getPosStoreSummary(): Promise<PosStoreSummaryDto> {
-    const row = await prisma.storeSetting.upsert({
-      where: { id: 1 },
-      update: {},
-      create: { id: 1 },
-      select: {
-        storeNameEn: true,
-        storeNameTa: true,
-        gstin: true,
-        currencyCode: true,
-        currencySymbol: true,
-        isStoreOpen: true,
-        receiptHeader: true,
-        receiptFooter: true,
-      },
-    });
-
-    return {
-      storeNameEn: row.storeNameEn,
-      storeNameTa: row.storeNameTa,
-      gstin: row.gstin,
-      currencyCode: row.currencyCode,
-      currencySymbol: row.currencySymbol,
-      isStoreOpen: row.isStoreOpen,
-      receiptHeader: row.receiptHeader,
-      receiptFooter: row.receiptFooter,
-    };
-  }
+  constructor(private readonly inventoryService = new InventoryService()) {}
 
   public async getStaffSessionContext(userId: string): Promise<PosStaffSessionDto> {
     const [staff, activeShiftRow, store] = await Promise.all([
@@ -163,8 +100,17 @@ export class PosService {
           status: PosShiftStatus.OPEN,
         },
         orderBy: { openedAt: 'desc' },
+        include: {
+          cashier: { select: { fullName: true } },
+          _count: {
+            select: {
+              sales: true,
+              heldBills: { where: { status: PosHeldBillStatus.HELD } },
+            },
+          },
+        },
       }),
-      this.getPosStoreSummary(),
+      getPosStoreSummary(),
     ]);
 
     if (!staff) {
@@ -183,7 +129,13 @@ export class PosService {
       role: staff.role,
       isActive: staff.isActive,
       employeeProfile: staff.employeeProfile,
-      activeShift: activeShiftRow ? toPosShiftSummaryDto(activeShiftRow) : null,
+      activeShift: activeShiftRow
+        ? toPosShiftSummaryDto({
+            ...activeShiftRow,
+            heldBillsCount: activeShiftRow._count.heldBills,
+            salesCount: activeShiftRow._count.sales,
+          })
+        : null,
       store,
       permissions: getPosPermissionsForRole(staff.role),
     };
@@ -299,120 +251,399 @@ export class PosService {
    * quantity rules, and available stock without mutating inventory or creating fake sales.
    */
   public async previewBill(input: PosBillPreviewRequestDto): Promise<PosBillPreviewDto> {
-    if (input.items.length === 0) {
-      const { summary } = calculatePosBillSummary({
-        lines: [],
-        discountType: input.discount?.type ?? 'NONE',
-        discountValue: input.discount?.value ?? '0.00',
-        paymentMethod: input.paymentMethod ?? 'CASH',
-        cashReceived: input.cashReceived,
-      });
-      return { lines: [], summary };
-    }
-
-    const productIds = [...new Set(input.items.map((item) => item.productId))];
-    const products = await prisma.product.findMany({
-      where: {
-        id: { in: productIds },
-        status: ProductStatus.PUBLISHED,
-        category: { isActive: true },
-      },
-      select: POS_PRODUCT_SELECT,
-    });
-    const productMap = new Map(products.map((p) => [p.id, p]));
-
-    const validatedRows: Array<{
-      product: SelectedPosProduct;
-      quantity: string;
-      discountAmount: string;
-      hasStockConflict: boolean;
-    }> = [];
-
-    for (const item of input.items) {
-      const product = productMap.get(item.productId);
-      if (!product) {
-        throw new AppError(
-          404,
-          'PRODUCT_NOT_FOUND',
-          `Catalog product "${item.productId}" was not found or is not published`,
-        );
-      }
-
-      if (item.unitType && item.unitType !== product.unitType) {
-        throw new AppError(
-          400,
-          'UNIT_MISMATCH',
-          `Product "${product.nameEn}" uses unit "${product.unitType}", not "${item.unitType}"`,
-        );
-      }
-
-      const qtyCheck = validateProductQuantity({
-        quantity: item.quantity,
-        allowDecimalQty: product.allowDecimalQty,
-        minOrderQty: product.minOrderQty.toString(),
-        qtyStep: product.qtyStep.toString(),
-        enforceStep: true,
-      });
-
-      if (!qtyCheck.valid || !qtyCheck.normalizedQty) {
-        throw new AppError(
-          400,
-          'INVALID_QUANTITY',
-          qtyCheck.errorMessage ?? `Invalid billing quantity for "${product.nameEn}"`,
-          { productId: product.id, sku: product.sku },
-        );
-      }
-
-      const reqQtyDec = toDecimal(qtyCheck.normalizedQty);
-      const availDec = toDecimal(product.stockQty.toString());
-      validatedRows.push({
-        product,
-        quantity: qtyCheck.normalizedQty,
-        discountAmount: item.discountAmount ?? '0.00',
-        hasStockConflict: availDec.lt(reqQtyDec),
-      });
-    }
-
-    const hasBlockingStockIssues = validatedRows.some((r) => r.hasStockConflict);
-
-    const { lineBreakdowns, summary } = calculatePosBillSummary({
-      lines: validatedRows.map((row) => ({
-        unitPrice: row.product.sellingPrice.toString(),
-        quantity: row.quantity,
-        gstRatePercent: row.product.gstRatePercent.toString(),
-        isTaxInclusive: row.product.isTaxInclusive,
-        discountAmount: row.discountAmount,
-      })),
-      discountType: input.discount?.type ?? 'NONE',
-      discountValue: input.discount?.value ?? '0.00',
-      paymentMethod: input.paymentMethod ?? 'CASH',
+    const { preview } = await computePosBillPreview(prisma, {
+      items: input.items,
+      discount: input.discount,
+      paymentMethod: input.paymentMethod,
       cashReceived: input.cashReceived,
-      hasBlockingStockIssues,
+    });
+    return preview;
+  }
+
+  private async resolveIdempotentReplay(
+    cashierId: string,
+    idempotencyKey: string,
+    requestHash: string,
+    db: Prisma.TransactionClient | typeof prisma = prisma,
+  ): Promise<PosSaleDto | null> {
+    const existing = await db.posSale.findUnique({
+      where: {
+        cashierId_idempotencyKey: {
+          cashierId,
+          idempotencyKey,
+        },
+      },
+      include: POS_SALE_DETAIL_INCLUDE,
     });
 
-    const lines: PosBillPreviewLineDto[] = validatedRows.map((row, idx) => ({
-      productId: row.product.id,
-      sku: row.product.sku,
-      barcode: row.product.barcode,
-      nameEn: row.product.nameEn,
-      nameTa: row.product.nameTa,
-      unitType: row.product.unitType,
-      unitLabel: row.product.unitLabel,
-      allowDecimalQty: row.product.allowDecimalQty,
-      quantity: row.quantity,
-      unitPrice: toMoneyString(row.product.sellingPrice.toString()),
-      availableStockQty: toQtyString(row.product.stockQty.toString()),
-      hasStockConflict: row.hasStockConflict,
-      isTaxInclusive: row.product.isTaxInclusive,
-      gstRatePercent: toMoneyString(row.product.gstRatePercent.toString()),
-      pricing: lineBreakdowns[idx]!,
-    }));
+    if (!existing) {
+      return null;
+    }
 
-    return { lines, summary };
+    if (existing.requestHash && existing.requestHash !== requestHash) {
+      throw new AppError(
+        409,
+        'IDEMPOTENCY_CONFLICT',
+        'Idempotency key was already used for a different POS bill payload',
+        { existingInvoiceNumber: existing.invoiceNumber },
+      );
+    }
+
+    return toPosSaleDto(existing);
+  }
+
+  public async createPosBill(
+    actor: PosActor,
+    input: PosCreateBillRequestDto,
+    ipAddress?: string,
+  ): Promise<{ bill: PosSaleDto; isIdempotentReplay: boolean }> {
+    if (input.paymentMethod === 'SPLIT') {
+      throw new AppError(
+        400,
+        'UNSUPPORTED_PAYMENT_METHOD',
+        'Split multi-tender billing is not supported yet. Use CASH, CARD, or UPI.',
+      );
+    }
+
+    const requestHash = buildBillRequestHash(input);
+
+    const fastReplay = await this.resolveIdempotentReplay(
+      actor.id,
+      input.idempotencyKey,
+      requestHash,
+    );
+    if (fastReplay) {
+      return { bill: fastReplay, isIdempotentReplay: true };
+    }
+
+    try {
+      return await prisma.$transaction(
+        async (tx) => {
+          const replayInTx = await this.resolveIdempotentReplay(
+            actor.id,
+            input.idempotencyKey,
+            requestHash,
+            tx,
+          );
+          if (replayInTx) {
+            return { bill: replayInTx, isIdempotentReplay: true };
+          }
+
+          let activeShiftId: string;
+          if (input.shiftId) {
+            await tx.$queryRaw`
+              SELECT id FROM pos_shifts WHERE id = ${input.shiftId}::uuid FOR UPDATE
+            `;
+            const targetShift = await tx.posShift.findUnique({
+              where: { id: input.shiftId },
+              select: { id: true, cashierId: true, status: true },
+            });
+            if (!targetShift) {
+              throw new AppError(404, 'SHIFT_NOT_FOUND', 'Requested POS shift not found');
+            }
+            if (targetShift.cashierId !== actor.id) {
+              throw new AppError(
+                403,
+                'FORBIDDEN',
+                'Cannot create POS bills under another cashier shift',
+              );
+            }
+            if (targetShift.status !== PosShiftStatus.OPEN) {
+              throw new AppError(400, 'SHIFT_CLOSED', 'Cannot create POS bills on a closed shift');
+            }
+            activeShiftId = targetShift.id;
+          } else {
+            const lockedOpenShifts = await tx.$queryRaw<Array<{ id: string }>>`
+              SELECT id FROM pos_shifts
+              WHERE cashier_id = ${actor.id}::uuid AND status = 'OPEN'
+              ORDER BY opened_at DESC
+              LIMIT 1
+              FOR UPDATE
+            `;
+            if (lockedOpenShifts.length === 0) {
+              throw new AppError(
+                400,
+                'NO_ACTIVE_SHIFT',
+                'An active OPEN shift is required before billing. Open a shift first.',
+              );
+            }
+            activeShiftId = lockedOpenShifts[0]!.id;
+          }
+
+          const store = await getPosStoreSummary(tx);
+
+          if (input.customerId) {
+            const customer = await tx.user.findFirst({
+              where: { id: input.customerId, role: UserRole.CUSTOMER, isActive: true },
+              select: { id: true },
+            });
+            if (!customer) {
+              throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer account not found');
+            }
+          }
+
+          if (input.heldBillId) {
+            const held = await tx.posHeldBill.findUnique({
+              where: { id: input.heldBillId },
+              select: { id: true, cashierId: true, status: true, shiftId: true },
+            });
+            if (!held) {
+              throw new AppError(404, 'HELD_BILL_NOT_FOUND', 'Referenced held bill not found');
+            }
+            if (actor.role !== UserRole.ADMIN && held.cashierId !== actor.id) {
+              throw new AppError(403, 'FORBIDDEN', 'Not authorized to settle this held bill');
+            }
+            if (held.status === PosHeldBillStatus.CANCELLED) {
+              throw new AppError(
+                409,
+                'HELD_BILL_CANCELLED',
+                'Cancelled held bills cannot be settled',
+              );
+            }
+            if (held.status === PosHeldBillStatus.HELD) {
+              await tx.posHeldBill.update({
+                where: { id: held.id },
+                data: {
+                  status: PosHeldBillStatus.RESUMED,
+                  resumedAt: new Date(),
+                  version: { increment: 1 },
+                },
+              });
+            }
+          }
+
+          const { preview, validatedRows } = await computePosBillPreview(tx, {
+            items: input.items,
+            discount: input.discount,
+            paymentMethod: input.paymentMethod,
+            cashReceived: input.cashReceived,
+          });
+
+          const { summary, lines } = preview;
+
+          // Enforce role discount permission & configured caps cleanly
+          const totalDiscountDec = toDecimal(summary.totalDiscountAmount);
+          if (totalDiscountDec.gt(0)) {
+            if (!hasPosPermission(actor.role, 'pos:billing:discount')) {
+              throw new AppError(403, 'FORBIDDEN', 'Not authorized to apply POS discounts');
+            }
+            const effectivePct = computeEffectivePosDiscountPercent(
+              summary.totalDiscountAmount,
+              summary.totalAmount,
+            );
+            const capPct =
+              actor.role === UserRole.ADMIN
+                ? store.maxPosDiscountPercent
+                : store.maxPosStaffDiscountPercent;
+            if (toDecimal(effectivePct).gt(capPct)) {
+              throw new AppError(
+                403,
+                'DISCOUNT_LIMIT_EXCEEDED',
+                `Discount (${effectivePct}%) exceeds your authorized maximum of ${capPct}%`,
+                { effectiveDiscountPercent: effectivePct, maxAllowedPercent: capPct },
+              );
+            }
+          }
+
+          if (input.paymentMethod === 'CASH') {
+            if (input.cashReceived === undefined) {
+              throw new AppError(
+                400,
+                'CASH_RECEIVED_REQUIRED',
+                'cashReceived amount is required for CASH payments',
+              );
+            }
+            if (!summary.isCashSufficient) {
+              throw new AppError(
+                400,
+                'INSUFFICIENT_CASH_RECEIVED',
+                `Cash received (${summary.cashReceived ?? input.cashReceived}) is less than bill total (${summary.totalAmount})`,
+              );
+            }
+          }
+
+          const saleId = crypto.randomUUID();
+          const invoiceNumber = generatePosInvoiceNumber();
+
+          const deductionResults = await this.inventoryService.deductStockInTx(tx, {
+            channel: 'POS_SALE',
+            referenceId: saleId,
+            actorUserId: actor.id,
+            items: validatedRows.map((row) => ({
+              productId: row.product.id,
+              quantity: row.quantity,
+            })),
+            incrementTotalSold: true,
+            note: `POS Bill ${invoiceNumber}`,
+          });
+
+          const deductionByProductId = new Map(deductionResults.map((d) => [d.productId, d]));
+
+          await tx.posSale.create({
+            data: {
+              id: saleId,
+              invoiceNumber,
+              idempotencyKey: input.idempotencyKey,
+              requestHash,
+              shiftId: activeShiftId,
+              cashierId: actor.id,
+              customerId: input.customerId ?? null,
+              subtotal: new Prisma.Decimal(summary.subtotal),
+              discountType: summary.billDiscountType,
+              discountValue: new Prisma.Decimal(summary.billDiscountValue),
+              discountAmount: new Prisma.Decimal(summary.totalDiscountAmount),
+              cgstAmount: new Prisma.Decimal(summary.cgstAmount),
+              sgstAmount: new Prisma.Decimal(summary.sgstAmount),
+              taxAmount: new Prisma.Decimal(summary.taxAmount),
+              roundOff: new Prisma.Decimal(summary.roundOff),
+              totalAmount: new Prisma.Decimal(summary.totalAmount),
+              paymentMethod: input.paymentMethod,
+              paymentStatus: summary.paymentStatus,
+              cashReceived:
+                input.paymentMethod === 'CASH' && summary.cashReceived
+                  ? new Prisma.Decimal(summary.cashReceived)
+                  : null,
+              changeGiven:
+                input.paymentMethod === 'CASH' && summary.changeDue
+                  ? new Prisma.Decimal(summary.changeDue)
+                  : null,
+              status: PosSaleStatus.COMPLETED,
+            },
+          });
+
+          for (let i = 0; i < validatedRows.length; i++) {
+            const row = validatedRows[i]!;
+            const line = lines[i]!;
+            const deducted = deductionByProductId.get(row.product.id);
+            if (!deducted) {
+              throw new AppError(
+                500,
+                'ALLOCATION_MISSING',
+                `Missing batch allocation result for product "${row.product.id}"`,
+              );
+            }
+
+            const saleItem = await tx.posSaleItem.create({
+              data: {
+                posSaleId: saleId,
+                productId: row.product.id,
+                barcodeSnapshot: row.product.barcode,
+                nameSnapshot: `${row.product.nameEn} / ${row.product.nameTa}`,
+                unitSnapshot: row.product.unitLabel,
+                quantity: new Prisma.Decimal(row.quantity),
+                unitPrice: new Prisma.Decimal(line.unitPrice),
+                costPriceAtSale: new Prisma.Decimal(deducted.weightedUnitCost),
+                discountAmount: new Prisma.Decimal(line.pricing.discountAmount),
+                isTaxInclusive: row.product.isTaxInclusive,
+                gstRatePercent: new Prisma.Decimal(line.gstRatePercent),
+                baseAmount: new Prisma.Decimal(line.pricing.baseAmount),
+                cgstAmount: new Prisma.Decimal(line.pricing.cgstAmount),
+                sgstAmount: new Prisma.Decimal(line.pricing.sgstAmount),
+                taxAmount: new Prisma.Decimal(line.pricing.taxAmount),
+                lineTotal: new Prisma.Decimal(line.pricing.lineTotal),
+              },
+            });
+
+            if (deducted.allocations.length > 0) {
+              await tx.batchAllocation.createMany({
+                data: deducted.allocations.map((alloc) => ({
+                  batchId: alloc.batchId,
+                  posSaleItemId: saleItem.id,
+                  allocatedQty: new Prisma.Decimal(alloc.allocatedQty),
+                  unitCostAtSale: new Prisma.Decimal(alloc.unitCostAtSale),
+                })),
+              });
+            }
+          }
+
+          const paymentGateway =
+            input.paymentMethod === 'CASH'
+              ? PaymentGateway.POS_CASH
+              : input.paymentMethod === 'CARD'
+                ? PaymentGateway.POS_CARD
+                : PaymentGateway.POS_UPI;
+
+          await Promise.all([
+            tx.paymentTransaction.create({
+              data: {
+                posSaleId: saleId,
+                gateway: paymentGateway,
+                status: summary.paymentStatus,
+                amount: new Prisma.Decimal(summary.totalAmount),
+                currency: store.currencyCode,
+                rawPayload: {
+                  paymentMethod: input.paymentMethod,
+                  cashReceived: summary.cashReceived,
+                  changeGiven: summary.changeDue,
+                  recordedAt: new Date().toISOString(),
+                },
+              },
+            }),
+            tx.posSaleStatusHistory.create({
+              data: {
+                posSaleId: saleId,
+                fromStatus: null,
+                toStatus: PosSaleStatus.COMPLETED,
+                changedByUserId: actor.id,
+                note: `POS sale completed (${input.paymentMethod})`,
+              },
+            }),
+            tx.posShift.update({
+              where: { id: activeShiftId },
+              data:
+                input.paymentMethod === 'CASH'
+                  ? { cashSalesTotal: { increment: new Prisma.Decimal(summary.totalAmount) } }
+                  : { nonCashSalesTotal: { increment: new Prisma.Decimal(summary.totalAmount) } },
+            }),
+            tx.auditLog.create({
+              data: {
+                actorUserId: actor.id,
+                action: 'CREATE_POS_SALE',
+                entityType: 'PosSale',
+                entityId: saleId,
+                metadata: {
+                  invoiceNumber,
+                  shiftId: activeShiftId,
+                  paymentMethod: input.paymentMethod,
+                  paymentStatus: summary.paymentStatus,
+                  totalAmount: summary.totalAmount,
+                  discountAmount: summary.totalDiscountAmount,
+                  heldBillId: input.heldBillId ?? null,
+                },
+                ipAddress: ipAddress ?? null,
+              },
+            }),
+          ]);
+
+          const fullSale = await tx.posSale.findUniqueOrThrow({
+            where: { id: saleId },
+            include: POS_SALE_DETAIL_INCLUDE,
+          });
+
+          return {
+            bill: toPosSaleDto(fullSale),
+            isIdempotentReplay: false,
+          };
+        },
+        { timeout: 15000 },
+      );
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const raceReplay = await this.resolveIdempotentReplay(
+          actor.id,
+          input.idempotencyKey,
+          requestHash,
+        );
+        if (raceReplay) {
+          return { bill: raceReplay, isIdempotentReplay: true };
+        }
+      }
+      throw error;
+    }
   }
 
   public async listBillingHistory(
-    actor: { id: string; role: UserRole },
+    actor: PosActor,
     query: {
       page: number;
       limit: number;
@@ -420,6 +651,7 @@ export class PosService {
       status?: PosSaleStatus;
       paymentMethod?: PosPaymentMethod;
       cashierId?: string;
+      shiftId?: string;
       fromDate?: string;
       toDate?: string;
     },
@@ -433,6 +665,7 @@ export class PosService {
       cashierId: canViewAll ? query.cashierId : actor.id,
       ...(query.status ? { status: query.status } : {}),
       ...(query.paymentMethod ? { paymentMethod: query.paymentMethod } : {}),
+      ...(query.shiftId ? { shiftId: query.shiftId } : {}),
       ...(query.invoiceNumber
         ? { invoiceNumber: { contains: query.invoiceNumber, mode: 'insensitive' } }
         : {}),
@@ -462,30 +695,7 @@ export class PosService {
     ]);
 
     return {
-      items: rows.map((row) => ({
-        id: row.id,
-        invoiceNumber: row.invoiceNumber,
-        shiftId: row.shiftId,
-        counterName: row.shift.counterName,
-        cashierId: row.cashierId,
-        cashierName: row.cashier.fullName,
-        customerId: row.customerId,
-        subtotal: toMoneyString(row.subtotal.toString()),
-        discountType: row.discountType,
-        discountValue: toMoneyString(row.discountValue.toString()),
-        discountAmount: toMoneyString(row.discountAmount.toString()),
-        cgstAmount: toMoneyString(row.cgstAmount.toString()),
-        sgstAmount: toMoneyString(row.sgstAmount.toString()),
-        taxAmount: toMoneyString(row.taxAmount.toString()),
-        roundOff: toMoneyString(row.roundOff.toString()),
-        totalAmount: toMoneyString(row.totalAmount.toString()),
-        paymentMethod: row.paymentMethod as PosPaymentMethod,
-        cashReceived: row.cashReceived ? toMoneyString(row.cashReceived.toString()) : null,
-        changeGiven: row.changeGiven ? toMoneyString(row.changeGiven.toString()) : null,
-        status: row.status,
-        itemCount: row._count.items,
-        createdAt: row.createdAt.toISOString(),
-      })),
+      items: rows.map(toPosSaleSummaryDto),
       meta: {
         page: query.page,
         limit: query.limit,
@@ -495,38 +705,12 @@ export class PosService {
     };
   }
 
-  public async getSaleById(
-    actor: { id: string; role: UserRole },
-    saleId: string,
-  ): Promise<PosSaleDto> {
+  public async getSaleById(actor: PosActor, saleId: string): Promise<PosSaleDto> {
     const canViewAll = hasPosPermission(actor.role, 'pos:billing:history:all');
 
     const row = await prisma.posSale.findUnique({
       where: { id: saleId },
-      include: {
-        shift: { select: { counterName: true } },
-        cashier: { select: { fullName: true } },
-        items: {
-          orderBy: { id: 'asc' },
-          select: {
-            id: true,
-            productId: true,
-            barcodeSnapshot: true,
-            nameSnapshot: true,
-            unitSnapshot: true,
-            quantity: true,
-            unitPrice: true,
-            discountAmount: true,
-            isTaxInclusive: true,
-            gstRatePercent: true,
-            baseAmount: true,
-            cgstAmount: true,
-            sgstAmount: true,
-            taxAmount: true,
-            lineTotal: true,
-          },
-        },
-      },
+      include: POS_SALE_DETAIL_INCLUDE,
     });
 
     if (!row) {
@@ -537,46 +721,41 @@ export class PosService {
       throw new AppError(403, 'FORBIDDEN', 'Staff members can only view their own POS bills');
     }
 
+    return toPosSaleDto(row);
+  }
+
+  public async getBillReceipt(actor: PosActor, saleId: string): Promise<PosReceiptDto> {
+    const [sale, store] = await Promise.all([
+      this.getSaleById(actor, saleId),
+      getPosStoreSummary(),
+    ]);
     return {
-      id: row.id,
-      invoiceNumber: row.invoiceNumber,
-      shiftId: row.shiftId,
-      counterName: row.shift.counterName,
-      cashierId: row.cashierId,
-      cashierName: row.cashier.fullName,
-      customerId: row.customerId,
-      subtotal: toMoneyString(row.subtotal.toString()),
-      discountType: row.discountType,
-      discountValue: toMoneyString(row.discountValue.toString()),
-      discountAmount: toMoneyString(row.discountAmount.toString()),
-      cgstAmount: toMoneyString(row.cgstAmount.toString()),
-      sgstAmount: toMoneyString(row.sgstAmount.toString()),
-      taxAmount: toMoneyString(row.taxAmount.toString()),
-      roundOff: toMoneyString(row.roundOff.toString()),
-      totalAmount: toMoneyString(row.totalAmount.toString()),
-      paymentMethod: row.paymentMethod as PosPaymentMethod,
-      cashReceived: row.cashReceived ? toMoneyString(row.cashReceived.toString()) : null,
-      changeGiven: row.changeGiven ? toMoneyString(row.changeGiven.toString()) : null,
-      status: row.status,
-      itemCount: row.items.length,
-      createdAt: row.createdAt.toISOString(),
-      items: row.items.map((item) => ({
-        id: item.id,
-        productId: item.productId,
-        barcodeSnapshot: item.barcodeSnapshot,
-        nameSnapshot: item.nameSnapshot,
-        unitSnapshot: item.unitSnapshot,
-        quantity: toQtyString(item.quantity.toString()),
-        unitPrice: toMoneyString(item.unitPrice.toString()),
-        discountAmount: toMoneyString(item.discountAmount.toString()),
-        isTaxInclusive: item.isTaxInclusive,
-        gstRatePercent: toMoneyString(item.gstRatePercent.toString()),
-        baseAmount: toMoneyString(item.baseAmount.toString()),
-        cgstAmount: toMoneyString(item.cgstAmount.toString()),
-        sgstAmount: toMoneyString(item.sgstAmount.toString()),
-        taxAmount: toMoneyString(item.taxAmount.toString()),
-        lineTotal: toMoneyString(item.lineTotal.toString()),
-      })),
+      sale,
+      store,
+      printedAt: new Date().toISOString(),
     };
+  }
+
+  public async reprintBillReceipt(
+    actor: PosActor,
+    saleId: string,
+    ipAddress?: string,
+  ): Promise<PosReceiptDto> {
+    const receipt = await this.getBillReceipt(actor, saleId);
+
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: actor.id,
+        action: 'REPRINT_POS_RECEIPT',
+        entityType: 'PosSale',
+        entityId: receipt.sale.id,
+        metadata: {
+          invoiceNumber: receipt.sale.invoiceNumber,
+        },
+        ipAddress: ipAddress ?? null,
+      },
+    });
+
+    return receipt;
   }
 }

@@ -1,13 +1,18 @@
 import {
   formatProductQuantity,
+  POS_SETTLEMENT_PAYMENT_METHODS,
   toDecimal,
   toQtyString,
   validateProductQuantity,
   type AppLocale,
+  type PaymentStatus,
+  type PosHeldBillStatus,
   type PosPaymentMethod,
   type PosPermission,
   type PosProductLookupDto,
   type PosSaleStatus,
+  type PosShiftStatus,
+  type PosStaffSessionDto,
 } from '@grand-market/shared';
 import type enMessages from '../../messages/en.json';
 import { formatStorefrontTemplate } from './storefront-helpers';
@@ -183,4 +188,66 @@ export function buildPosHistoryQueryString(filters: {
   if (filters.status) params.set('status', filters.status);
   if (filters.paymentMethod) params.set('paymentMethod', filters.paymentMethod);
   return params.toString();
+}
+
+export const POS_BILLING_PAYMENT_METHODS = POS_SETTLEMENT_PAYMENT_METHODS;
+
+export function getAuthorizedPosDiscountCap(staff: PosStaffSessionDto): string {
+  return staff.role === 'ADMIN'
+    ? staff.store.maxPosDiscountPercent
+    : staff.store.maxPosStaffDiscountPercent;
+}
+
+export function formatPosPaymentStatusLabel(status: PaymentStatus, posMsg: PosMessages): string {
+  switch (status) {
+    case 'PAID':
+      return posMsg.paymentStatusPaid;
+    case 'FAILED':
+      return posMsg.paymentStatusFailed;
+    case 'REFUNDED':
+      return posMsg.paymentStatusRefunded;
+    case 'PENDING':
+    default:
+      return posMsg.paymentStatusPending;
+  }
+}
+
+export function formatPosHeldBillStatusLabel(
+  status: PosHeldBillStatus,
+  posMsg: PosMessages,
+): string {
+  switch (status) {
+    case 'RESUMED':
+      return posMsg.heldStatusResumed;
+    case 'CANCELLED':
+      return posMsg.heldStatusCancelled;
+    case 'HELD':
+    default:
+      return posMsg.heldStatusHeld;
+  }
+}
+
+export function formatPosShiftStatusLabel(status: PosShiftStatus, posMsg: PosMessages): string {
+  return status === 'CLOSED' ? posMsg.shiftStatusClosed : posMsg.shiftStatusOpen;
+}
+
+export function buildPosShiftListQueryString(filters: {
+  page: number;
+  limit: number;
+  status?: PosShiftStatus;
+  cashierId?: string;
+}): string {
+  const params = new URLSearchParams();
+  params.set('page', String(filters.page));
+  params.set('limit', String(filters.limit));
+  if (filters.status) params.set('status', filters.status);
+  if (filters.cashierId) params.set('cashierId', filters.cashierId);
+  return params.toString();
+}
+
+export function generatePosIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `pos-${crypto.randomUUID()}`;
+  }
+  return `pos-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }

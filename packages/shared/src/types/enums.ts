@@ -59,6 +59,15 @@ export type DiscountType = (typeof DISCOUNT_TYPES)[number];
 export const POS_PAYMENT_METHODS = ['CASH', 'CARD', 'UPI', 'SPLIT'] as const;
 export type PosPaymentMethod = (typeof POS_PAYMENT_METHODS)[number];
 
+export const POS_SETTLEMENT_PAYMENT_METHODS = ['CASH', 'CARD', 'UPI'] as const;
+export type PosSettlementPaymentMethod = (typeof POS_SETTLEMENT_PAYMENT_METHODS)[number];
+
+export const POS_CASH_MOVEMENT_TYPES = ['CASH_IN', 'CASH_OUT'] as const;
+export type PosCashMovementType = (typeof POS_CASH_MOVEMENT_TYPES)[number];
+
+export const POS_HELD_BILL_STATUSES = ['HELD', 'RESUMED', 'CANCELLED'] as const;
+export type PosHeldBillStatus = (typeof POS_HELD_BILL_STATUSES)[number];
+
 export const INVENTORY_MOVEMENT_TYPES = [
   'OPENING_STOCK',
   'PURCHASE_RESTOCK',

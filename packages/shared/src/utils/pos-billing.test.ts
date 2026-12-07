@@ -2,11 +2,23 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   posBillingHistoryQuerySchema,
+  posCancelHeldBillSchema,
+  posCashMovementSchema,
+  posCloseShiftSchema,
   posCreateBillSchema,
+  posCreateHeldBillSchema,
+  posOpenShiftSchema,
   posProductLookupQuerySchema,
   posProductSearchQuerySchema,
+  posUpdateHeldBillSchema,
 } from '../schemas/pos';
-import { calculatePosBillSummary } from './pos-billing';
+import {
+  calculateExpectedShiftCash,
+  calculatePosBillSummary,
+  calculatePosPaymentStatus,
+  calculateShiftVariance,
+  computeEffectivePosDiscountPercent,
+} from './pos-billing';
 
 describe('POS billing validation schemas & Decimal calculation utilities', () => {
   it('validates barcode/productId lookup, manual search, history filters, and strict bill creation payload', () => {
@@ -91,5 +103,67 @@ describe('POS billing validation schemas & Decimal calculation utilities', () =>
     });
     assert.equal(underPaid.summary.isCashSufficient, false);
     assert.equal(underPaid.summary.changeDue, '0.00');
+    assert.equal(underPaid.summary.paymentStatus, 'PAID');
+  });
+
+  it('validates Phase 5.2 shift, cash movement, held bill schemas & shift cash reconciliation utilities', () => {
+    assert.equal(
+      posOpenShiftSchema.safeParse({ counterName: 'Counter 1', openingCash: '2000.00' }).success,
+      true,
+    );
+    assert.equal(posOpenShiftSchema.safeParse({ openingCash: '-10.00' }).success, false);
+
+    assert.equal(
+      posCashMovementSchema.safeParse({
+        type: 'CASH_OUT',
+        amount: '150.00',
+        reason: 'Petty cash for courier pickup',
+      }).success,
+      true,
+    );
+    assert.equal(
+      posCashMovementSchema.safeParse({
+        type: 'CASH_IN',
+        amount: '0.00',
+        reason: 'Invalid zero movement',
+      }).success,
+      false,
+    );
+
+    assert.equal(
+      posCloseShiftSchema.safeParse({ countedCash: '4520.50', closingNote: 'All matched' }).success,
+      true,
+    );
+
+    const heldPayload = {
+      label: 'Customer picking milk',
+      items: [{ productId: '11111111-1111-4111-8111-111111111111', quantity: '2' }],
+      discount: { type: 'NONE', value: '0.00' },
+    };
+    assert.equal(posCreateHeldBillSchema.safeParse(heldPayload).success, true);
+    assert.equal(
+      posUpdateHeldBillSchema.safeParse({ ...heldPayload, expectedVersion: 2 }).success,
+      true,
+    );
+    assert.equal(
+      posCancelHeldBillSchema.safeParse({ reason: 'Customer left without buying' }).success,
+      true,
+    );
+
+    const expectedCash = calculateExpectedShiftCash({
+      openingCash: '2000.00',
+      cashSalesTotal: '3450.75',
+      cashInTotal: '500.00',
+      cashOutTotal: '150.25',
+      refundsTotal: '100.00',
+    });
+    assert.equal(expectedCash, '5700.50');
+    assert.equal(calculateShiftVariance(expectedCash, '5690.50'), '-10.00');
+    assert.equal(calculateShiftVariance(expectedCash, '5705.50'), '5.00');
+
+    assert.equal(calculatePosPaymentStatus('CASH'), 'PAID');
+    assert.equal(calculatePosPaymentStatus('CARD'), 'PENDING');
+    assert.equal(calculatePosPaymentStatus('UPI'), 'PENDING');
+    assert.equal(computeEffectivePosDiscountPercent('25.00', '225.00'), '10.00');
   });
 });

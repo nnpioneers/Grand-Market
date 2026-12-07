@@ -8,7 +8,8 @@ import { usePosSession } from '@/lib/pos-session-context';
 export default function PosHomePage() {
   const { authFetch } = useAuth();
   const { locale, t } = useLocale();
-  const { staff, error, refreshSession } = usePosSession();
+  const { staff, error, refreshSession, pendingResumedBill, clearPendingResumedBill } =
+    usePosSession();
 
   if (error || !staff) {
     return (
@@ -25,5 +26,15 @@ export default function PosHomePage() {
     );
   }
 
-  return <PosBillingWorkspace staff={staff} locale={locale} posMsg={t.pos} authFetch={authFetch} />;
+  return (
+    <PosBillingWorkspace
+      staff={staff}
+      locale={locale}
+      posMsg={t.pos}
+      authFetch={authFetch}
+      pendingResumedBill={pendingResumedBill}
+      onClearPendingResumedBill={clearPendingResumedBill}
+      onSessionRefresh={refreshSession}
+    />
+  );
 }

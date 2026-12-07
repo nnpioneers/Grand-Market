@@ -11,7 +11,7 @@ import {
   type PosSaleStatus,
   type PosSaleSummaryDto,
 } from '@grand-market/shared';
-import { ArrowLeft, ChevronLeft, ChevronRight, History, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, History, Printer, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { formatOrderDateTime } from '@/lib/checkout-helpers';
 import { useLocale } from '@/lib/i18n-context';
@@ -19,6 +19,7 @@ import {
   buildPosHistoryQueryString,
   canViewAllPosBills,
   formatPosPaymentMethodLabel,
+  formatPosPaymentStatusLabel,
   formatPosSaleStatusLabel,
 } from '@/lib/pos-helpers';
 import { usePosSession } from '@/lib/pos-session-context';
@@ -195,6 +196,7 @@ export default function PosBillingHistoryPage() {
                 <th className="px-4 py-3">{posMsg.colPayment}</th>
                 <th className="px-4 py-3">{posMsg.colTotal}</th>
                 <th className="px-4 py-3">{posMsg.colStatus}</th>
+                <th className="px-4 py-3 text-right">{posMsg.colActions}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-slate-200">
@@ -209,7 +211,10 @@ export default function PosBillingHistoryPage() {
                   </td>
                   <td className="px-4 py-3 tabular-nums-inr">{bill.itemCount}</td>
                   <td className="px-4 py-3">
-                    {formatPosPaymentMethodLabel(bill.paymentMethod, posMsg)}
+                    <div>{formatPosPaymentMethodLabel(bill.paymentMethod, posMsg)}</div>
+                    <div className="text-[11px] text-slate-400">
+                      {formatPosPaymentStatusLabel(bill.paymentStatus, posMsg)}
+                    </div>
                   </td>
                   <td className="px-4 py-3 font-bold text-emerald-300 tabular-nums-inr">
                     {formatINR(bill.totalAmount)}
@@ -218,6 +223,15 @@ export default function PosBillingHistoryPage() {
                     <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-xs font-semibold">
                       {formatPosSaleStatusLabel(bill.status, posMsg)}
                     </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <Link
+                      href={`/pos/receipts/${bill.id}`}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                    >
+                      <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{posMsg.viewReceiptLink}</span>
+                    </Link>
                   </td>
                 </tr>
               ))}

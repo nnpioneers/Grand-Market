@@ -5,9 +5,16 @@ import enMessages from '../../messages/en.json';
 import {
   addProductToPosDraft,
   buildPosHistoryQueryString,
+  buildPosShiftListQueryString,
   canAccessPosRole,
   canViewAllPosBills,
+  formatPosHeldBillStatusLabel,
+  formatPosPaymentStatusLabel,
   formatPosProductName,
+  formatPosShiftStatusLabel,
+  generatePosIdempotencyKey,
+  getAuthorizedPosDiscountCap,
+  POS_BILLING_PAYMENT_METHODS,
   stepPosDraftLineQuantity,
   updatePosDraftLineQuantity,
 } from './pos-helpers';
@@ -106,7 +113,8 @@ describe('POS frontend billing & authorization helpers', () => {
     assert.equal(stepPosDraftLineQuantity(looseLine, 1), '0.500');
   });
 
-  it('builds billing history query parameters cleanly', () => {
+  it('builds billing history query parameters & Phase 5.2 helpers cleanly', () => {
+    const posMsg = enMessages.pos;
     assert.equal(
       buildPosHistoryQueryString({
         page: 2,
@@ -116,6 +124,35 @@ describe('POS frontend billing & authorization helpers', () => {
         paymentMethod: 'UPI',
       }),
       'page=2&limit=15&invoiceNumber=INV-100&status=COMPLETED&paymentMethod=UPI',
+    );
+
+    assert.deepEqual([...POS_BILLING_PAYMENT_METHODS], ['CASH', 'CARD', 'UPI']);
+    assert.equal(formatPosPaymentStatusLabel('PAID', posMsg), posMsg.paymentStatusPaid);
+    assert.equal(formatPosPaymentStatusLabel('PENDING', posMsg), posMsg.paymentStatusPending);
+    assert.equal(formatPosHeldBillStatusLabel('HELD', posMsg), posMsg.heldStatusHeld);
+    assert.equal(formatPosShiftStatusLabel('OPEN', posMsg), posMsg.shiftStatusOpen);
+    assert.ok(
+      buildPosShiftListQueryString({ page: 1, limit: 10, status: 'OPEN' }).includes('status=OPEN'),
+    );
+
+    const k1 = generatePosIdempotencyKey();
+    const k2 = generatePosIdempotencyKey();
+    assert.ok(k1.startsWith('pos-') && k1.length >= 12);
+    assert.notEqual(k1, k2);
+
+    assert.equal(
+      getAuthorizedPosDiscountCap({
+        role: 'BILLING_STAFF',
+        store: { maxPosStaffDiscountPercent: '10.00', maxPosDiscountPercent: '25.00' },
+      } as never),
+      '10.00',
+    );
+    assert.equal(
+      getAuthorizedPosDiscountCap({
+        role: 'ADMIN',
+        store: { maxPosStaffDiscountPercent: '10.00', maxPosDiscountPercent: '25.00' },
+      } as never),
+      '25.00',
     );
   });
 });
