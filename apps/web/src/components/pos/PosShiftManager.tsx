@@ -396,7 +396,7 @@ export function PosShiftManager({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6 sm:text-sm">
+            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4 lg:grid-cols-7 sm:text-sm">
               <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
                 <p className="text-slate-400">{posMsg.openingCashLabel}</p>
                 <p className="mt-1 font-bold text-white tabular-nums-inr">
@@ -425,6 +425,12 @@ export function PosShiftManager({
                 <p className="text-slate-400">{posMsg.cashOutTotalLabel}</p>
                 <p className="mt-1 font-bold text-amber-300 tabular-nums-inr">
                   -{formatINR(liveShift.cashOutTotal)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                <p className="text-slate-400">{posMsg.refundsTotalLabel}</p>
+                <p className="mt-1 font-bold text-rose-300 tabular-nums-inr">
+                  -{formatINR(liveShift.refundsTotal)}
                 </p>
               </div>
               <div className="rounded-xl border border-emerald-700/70 bg-emerald-950/40 p-3">

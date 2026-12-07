@@ -4,6 +4,8 @@ import {
   POS_CASH_MOVEMENT_TYPES,
   POS_HELD_BILL_STATUSES,
   POS_PAYMENT_METHODS,
+  POS_RETURN_DISPOSITIONS,
+  POS_SETTLEMENT_PAYMENT_METHODS,
   POS_SALE_STATUSES,
   POS_SHIFT_STATUSES,
   UNIT_TYPES,
@@ -214,3 +216,98 @@ export const posHeldBillListQuerySchema = paginationQuerySchema.extend({
   status: z.enum(POS_HELD_BILL_STATUSES).optional(),
   shiftId: z.string().uuid('Valid shiftId UUID is required').optional(),
 });
+
+export const posReturnItemInputSchema = z
+  .object({
+    posSaleItemId: z.string().uuid('Valid posSaleItemId UUID is required'),
+    quantity: quantityStringSchema,
+    disposition: z.enum(POS_RETURN_DISPOSITIONS),
+    dispositionNote: z
+      .string()
+      .trim()
+      .max(300, 'Disposition note cannot exceed 300 characters')
+      .optional()
+      .transform((val) => (val === '' ? undefined : val)),
+  })
+  .strict();
+
+function assertUniqueSaleItems(
+  items: Array<{ posSaleItemId: string }>,
+  ctx: z.RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  for (let i = 0; i < items.length; i++) {
+    const id = items[i]!.posSaleItemId;
+    if (seen.has(id)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Duplicate sale item in the same return request',
+        path: ['items', i, 'posSaleItemId'],
+      });
+    }
+    seen.add(id);
+  }
+}
+
+export const posReturnPreviewSchema = z
+  .object({
+    items: z
+      .array(posReturnItemInputSchema)
+      .min(1, 'Select at least one item to preview return')
+      .max(200, 'Cannot return more than 200 items at once'),
+    refundMethod: z.enum(POS_SETTLEMENT_PAYMENT_METHODS).optional(),
+    adminOverride: z.boolean().optional().default(false),
+  })
+  .strict()
+  .superRefine((data, ctx) => assertUniqueSaleItems(data.items, ctx));
+
+export const posCreateReturnSchema = z
+  .object({
+    idempotencyKey: z
+      .string()
+      .trim()
+      .min(8, 'Idempotency key must be at least 8 characters')
+      .max(100, 'Idempotency key cannot exceed 100 characters')
+      .regex(/^[A-Za-z0-9._:-]+$/, 'Invalid idempotency key format'),
+    items: z
+      .array(posReturnItemInputSchema)
+      .min(1, 'Select at least one item to return')
+      .max(200, 'Cannot return more than 200 items at once'),
+    reason: z
+      .string()
+      .trim()
+      .min(3, 'Return reason must be at least 3 characters')
+      .max(300, 'Return reason cannot exceed 300 characters'),
+    refundMethod: z.enum(POS_SETTLEMENT_PAYMENT_METHODS).optional(),
+    adminOverride: z.boolean().optional().default(false),
+    confirmed: z.literal(true, {
+      errorMap: () => ({ message: 'Return confirmation is required before submitting' }),
+    }),
+  })
+  .strict()
+  .superRefine((data, ctx) => assertUniqueSaleItems(data.items, ctx));
+
+export const posReturnHistoryQuerySchema = paginationQuerySchema.extend({
+  returnNumber: z.string().trim().max(40).optional(),
+  invoiceNumber: z.string().trim().max(40).optional(),
+  cashierId: z.string().uuid('Valid cashierId UUID is required').optional(),
+  disposition: z.enum(POS_RETURN_DISPOSITIONS).optional(),
+  fromDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'fromDate must use YYYY-MM-DD format')
+    .optional(),
+  toDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'toDate must use YYYY-MM-DD format')
+    .optional(),
+});
+
+export const posVoidBillSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(3, 'Void reason must be at least 3 characters')
+      .max(300, 'Void reason cannot exceed 300 characters'),
+  })
+  .strict();

@@ -68,6 +68,15 @@ export type PosCashMovementType = (typeof POS_CASH_MOVEMENT_TYPES)[number];
 export const POS_HELD_BILL_STATUSES = ['HELD', 'RESUMED', 'CANCELLED'] as const;
 export type PosHeldBillStatus = (typeof POS_HELD_BILL_STATUSES)[number];
 
+export const POS_RETURN_DISPOSITIONS = ['SELLABLE', 'DAMAGED', 'EXPIRED', 'QUARANTINED'] as const;
+export type PosReturnDisposition = (typeof POS_RETURN_DISPOSITIONS)[number];
+
+export const POS_RETURN_STATUSES = ['COMPLETED'] as const;
+export type PosReturnStatus = (typeof POS_RETURN_STATUSES)[number];
+
+export const POS_REFUND_STATUSES = ['PENDING', 'COMPLETED', 'FAILED'] as const;
+export type PosRefundStatus = (typeof POS_REFUND_STATUSES)[number];
+
 export const INVENTORY_MOVEMENT_TYPES = [
   'OPENING_STOCK',
   'PURCHASE_RESTOCK',
@@ -75,6 +84,10 @@ export const INVENTORY_MOVEMENT_TYPES = [
   'ONLINE_ORDER_CANCEL_RESTORE',
   'POS_SALE_DEDUCTION',
   'POS_VOID_RESTORE',
+  'POS_RETURN_RESTORE',
+  'POS_RETURN_DAMAGED',
+  'POS_RETURN_EXPIRED',
+  'POS_RETURN_QUARANTINE',
   'EXPIRED_WRITE_OFF',
   'DAMAGE_WRITE_OFF',
   'MANUAL_ADJUSTMENT',

@@ -7,13 +7,17 @@ import {
   posCloseShiftSchema,
   posCreateBillSchema,
   posCreateHeldBillSchema,
+  posCreateReturnSchema,
   posHeldBillListQuerySchema,
   posOpenShiftSchema,
   posProductLookupQuerySchema,
   posProductSearchQuerySchema,
   posResumeHeldBillSchema,
+  posReturnHistoryQuerySchema,
+  posReturnPreviewSchema,
   posShiftListQuerySchema,
   posUpdateHeldBillSchema,
+  posVoidBillSchema,
 } from '@grand-market/shared';
 import { UserRole } from '@prisma/client';
 import { authenticate, requireRole } from '../../middlewares/auth.middleware';
@@ -120,6 +124,13 @@ export function createPosRouter(): Router {
     asyncHandler(posController.listBills),
   );
 
+  // Original sale lookup by invoice number for returns (must precede /bills/:id)
+  posRouter.get(
+    '/bills/lookup',
+    requirePosPermission('pos:return:read'),
+    asyncHandler(posController.lookupSaleForReturn),
+  );
+
   posRouter.get(
     '/bills/:id',
     requirePosPermission('pos:billing:history:own'),
@@ -139,6 +150,59 @@ export function createPosRouter(): Router {
     requirePosPermission('pos:receipt:reprint'),
     validateUuidParam('id', 'POS Bill ID'),
     asyncHandler(posController.reprintBillReceipt),
+  );
+
+  // POS Returns, Refunds & Controlled Bill Void routes (Phase 5.3)
+  posRouter.get(
+    '/bills/:id/return-eligibility',
+    requirePosPermission('pos:return:read'),
+    validateUuidParam('id', 'POS Bill ID'),
+    asyncHandler(posController.getBillReturnEligibility),
+  );
+
+  posRouter.post(
+    '/bills/:id/returns/preview',
+    requirePosPermission('pos:return:create'),
+    validateUuidParam('id', 'POS Bill ID'),
+    validateBody(posReturnPreviewSchema),
+    asyncHandler(posController.previewReturn),
+  );
+
+  posRouter.post(
+    '/bills/:id/returns',
+    requirePosPermission('pos:return:create'),
+    validateUuidParam('id', 'POS Bill ID'),
+    validateBody(posCreateReturnSchema),
+    asyncHandler(posController.createReturn),
+  );
+
+  posRouter.post(
+    '/bills/:id/void',
+    requirePosPermission('pos:bill:void'),
+    validateUuidParam('id', 'POS Bill ID'),
+    validateBody(posVoidBillSchema),
+    asyncHandler(posController.voidBill),
+  );
+
+  posRouter.get(
+    '/returns',
+    requirePosPermission('pos:return:read'),
+    validateQuery(posReturnHistoryQuerySchema),
+    asyncHandler(posController.listReturns),
+  );
+
+  posRouter.get(
+    '/returns/:id',
+    requirePosPermission('pos:return:read'),
+    validateUuidParam('id', 'POS Return ID'),
+    asyncHandler(posController.getReturnById),
+  );
+
+  posRouter.get(
+    '/refunds/:id',
+    requirePosPermission('pos:return:read'),
+    validateUuidParam('id', 'POS Refund ID'),
+    asyncHandler(posController.getRefundById),
   );
 
   // Held bills lifecycle (unsettled carts saved to PostgreSQL)

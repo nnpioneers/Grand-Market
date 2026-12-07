@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import Decimal from 'decimal.js';
 import {
   BatchStatus,
   InventoryMovementType,
   InventoryReferenceType,
+  PosReturnDisposition,
   Prisma,
   ProductStatus,
   ProductType,
@@ -96,6 +98,34 @@ export interface RestoreStockRequest {
   items: RestoreStockItemInput[];
   decrementTotalSold?: boolean;
   note?: string;
+}
+
+export interface PosReturnDispositionItemInput {
+  posReturnItemId: string;
+  productId: string;
+  quantity: DecimalInput;
+  disposition: PosReturnDisposition;
+  costPriceAtSale: DecimalInput;
+  note?: string;
+  batchSlices: Array<{
+    originalBatchId: string | null;
+    quantity: DecimalInput;
+  }>;
+}
+
+export interface ProcessPosReturnInventoryRequest {
+  posReturnId: string;
+  returnNumber: string;
+  actorUserId: string;
+  items: PosReturnDispositionItemInput[];
+}
+
+export interface PosReturnBatchSliceResult {
+  posReturnItemId: string;
+  originalBatchId: string | null;
+  quarantineBatchId: string | null;
+  quantity: string;
+  disposition: PosReturnDisposition;
 }
 
 function formatIsoDate(date: Date | null): string | null {
@@ -792,6 +822,275 @@ export class InventoryService {
         });
       }
     }
+  }
+
+  /**
+   * Executes POS return inventory disposition inside an existing DB transaction:
+   * - SELLABLE: restores sellable stock & eligible ACTIVE batches (strictly rejecting expired/quarantined batches).
+   * - DAMAGED / EXPIRED: records non-sellable audit movement with zero sellable stock increase.
+   * - QUARANTINED: isolates returned units in a QUARANTINED batch (when batch-tracked) and records non-sellable movement without touching sellable stock.
+   */
+  public async processPosReturnInTx(
+    tx: Prisma.TransactionClient,
+    request: ProcessPosReturnInventoryRequest,
+  ): Promise<PosReturnBatchSliceResult[]> {
+    if (!request.items || request.items.length === 0) {
+      return [];
+    }
+
+    const sortedProductIds = [...new Set(request.items.map((i) => i.productId))].sort();
+    const lockedProducts = await this.lockProductsSorted(tx, sortedProductIds);
+
+    const itemsByProduct = new Map<string, PosReturnDispositionItemInput[]>();
+    for (const item of request.items) {
+      const list = itemsByProduct.get(item.productId) ?? [];
+      list.push(item);
+      itemsByProduct.set(item.productId, list);
+    }
+
+    const sliceResults: PosReturnBatchSliceResult[] = [];
+    let quarantineSeq = 0;
+
+    for (const productId of sortedProductIds) {
+      const product = lockedProducts.get(productId);
+      if (!product) {
+        throw new AppError(404, 'PRODUCT_NOT_FOUND', `Product ${productId} not found`);
+      }
+
+      const productItems = itemsByProduct.get(productId) ?? [];
+      let totalReturnedForProduct = new Decimal(0);
+      let runningStock: Decimal;
+      const batchMap = new Map<string, LockedBatchRow>();
+
+      if (product.track_batches) {
+        const sweepInfo = await this.expireOverdueBatchesForProductInTx(
+          tx,
+          product,
+          request.actorUserId,
+          request.posReturnId,
+        );
+        runningStock = toDecimal(sweepInfo.currentStock);
+
+        const batchIds = [
+          ...new Set(
+            productItems.flatMap((i) =>
+              i.batchSlices.map((s) => s.originalBatchId).filter((id): id is string => id !== null),
+            ),
+          ),
+        ].sort();
+
+        if (batchIds.length > 0) {
+          const lockedBatches = await tx.$queryRaw<LockedBatchRow[]>`
+            SELECT
+              id,
+              product_id,
+              batch_number,
+              expiry_date,
+              cost_price::text,
+              remaining_qty::text,
+              status,
+              (expiry_date IS NOT NULL AND expiry_date < CURRENT_DATE) AS is_overdue
+            FROM product_batches
+            WHERE id IN (${Prisma.join(batchIds.map((id) => Prisma.sql`${id}::uuid`))})
+              AND product_id = ${productId}::uuid
+            ORDER BY id ASC
+            FOR UPDATE
+          `;
+          for (const b of lockedBatches) {
+            batchMap.set(b.id, b);
+          }
+        }
+      } else {
+        runningStock = toDecimal(product.stock_qty);
+      }
+
+      let stockMutatedSellable = false;
+
+      for (const item of productItems) {
+        totalReturnedForProduct = totalReturnedForProduct.plus(toDecimal(item.quantity));
+
+        for (const slice of item.batchSlices) {
+          const sliceQty = toDecimal(slice.quantity);
+          const sliceQtyStr = toQtyString(sliceQty);
+          const origBatch = slice.originalBatchId ? batchMap.get(slice.originalBatchId) : null;
+
+          if (slice.originalBatchId && product.track_batches && !origBatch) {
+            throw new AppError(
+              404,
+              'BATCH_NOT_FOUND',
+              `Original batch "${slice.originalBatchId}" was not found for product "${product.sku}"`,
+            );
+          }
+
+          if (item.disposition === PosReturnDisposition.SELLABLE) {
+            if (origBatch) {
+              if (origBatch.status === BatchStatus.EXPIRED || origBatch.is_overdue) {
+                throw new AppError(
+                  409,
+                  'RETURN_BATCH_EXPIRED',
+                  `Batch "${origBatch.batch_number}" is expired and cannot be returned to SELLABLE stock. Select EXPIRED, DAMAGED, or QUARANTINED instead.`,
+                  { productId, batchId: origBatch.id, batchNumber: origBatch.batch_number },
+                );
+              }
+              if (origBatch.status === BatchStatus.QUARANTINED) {
+                throw new AppError(
+                  409,
+                  'RETURN_BATCH_QUARANTINED',
+                  `Batch "${origBatch.batch_number}" is quarantined and cannot be returned to SELLABLE stock.`,
+                  { productId, batchId: origBatch.id, batchNumber: origBatch.batch_number },
+                );
+              }
+
+              const nextRem = toDecimal(origBatch.remaining_qty).plus(sliceQty);
+              origBatch.remaining_qty = toQtyString(nextRem);
+              origBatch.status = BatchStatus.ACTIVE;
+
+              await tx.productBatch.update({
+                where: { id: origBatch.id },
+                data: {
+                  remainingQty: origBatch.remaining_qty,
+                  status: BatchStatus.ACTIVE,
+                },
+              });
+            }
+
+            const beforeStr = toQtyString(runningStock);
+            runningStock = runningStock.plus(sliceQty);
+            const afterStr = toQtyString(runningStock);
+            stockMutatedSellable = true;
+
+            await tx.inventoryMovement.create({
+              data: {
+                productId,
+                batchId: origBatch?.id ?? null,
+                movementType: InventoryMovementType.POS_RETURN_RESTORE,
+                quantityDelta: sliceQtyStr,
+                stockBefore: beforeStr,
+                stockAfter: afterStr,
+                referenceType: InventoryReferenceType.POS_RETURN,
+                referenceId: request.posReturnId,
+                actorUserId: request.actorUserId,
+                note:
+                  item.note ??
+                  (origBatch
+                    ? `POS Return ${request.returnNumber}: restored ${sliceQtyStr} SELLABLE to batch ${origBatch.batch_number}`
+                    : `POS Return ${request.returnNumber}: restored ${sliceQtyStr} SELLABLE`),
+              },
+            });
+
+            sliceResults.push({
+              posReturnItemId: item.posReturnItemId,
+              originalBatchId: origBatch?.id ?? null,
+              quarantineBatchId: null,
+              quantity: sliceQtyStr,
+              disposition: PosReturnDisposition.SELLABLE,
+            });
+          } else if (item.disposition === PosReturnDisposition.QUARANTINED) {
+            let quarantineBatchId: string | null = null;
+            if (product.track_batches) {
+              quarantineSeq += 1;
+              const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+              const qBatchNum = `RETQ-${request.returnNumber.slice(-8)}-${quarantineSeq}-${randSuffix}`;
+              const createdQBatch = await tx.productBatch.create({
+                data: {
+                  productId,
+                  batchNumber: qBatchNum,
+                  expiryDate: origBatch?.expiry_date ?? null,
+                  costPrice: new Prisma.Decimal(
+                    origBatch?.cost_price ?? toMoneyString(item.costPriceAtSale),
+                  ),
+                  initialQty: new Prisma.Decimal(sliceQtyStr),
+                  remainingQty: new Prisma.Decimal(sliceQtyStr),
+                  supplierName: `POS Return ${request.returnNumber} Quarantine`,
+                  status: BatchStatus.QUARANTINED,
+                },
+              });
+              quarantineBatchId = createdQBatch.id;
+            }
+
+            const unchangedStr = toQtyString(runningStock);
+            await tx.inventoryMovement.create({
+              data: {
+                productId,
+                batchId: quarantineBatchId ?? origBatch?.id ?? null,
+                movementType: InventoryMovementType.POS_RETURN_QUARANTINE,
+                quantityDelta: '0.000',
+                stockBefore: unchangedStr,
+                stockAfter: unchangedStr,
+                referenceType: InventoryReferenceType.POS_RETURN,
+                referenceId: request.posReturnId,
+                actorUserId: request.actorUserId,
+                note:
+                  item.note ??
+                  `POS Return ${request.returnNumber}: quarantined ${sliceQtyStr} awaiting inspection`,
+              },
+            });
+
+            sliceResults.push({
+              posReturnItemId: item.posReturnItemId,
+              originalBatchId: origBatch?.id ?? null,
+              quarantineBatchId,
+              quantity: sliceQtyStr,
+              disposition: PosReturnDisposition.QUARANTINED,
+            });
+          } else {
+            // DAMAGED or EXPIRED: strictly zero sellable stock restoration
+            const movementType =
+              item.disposition === PosReturnDisposition.DAMAGED
+                ? InventoryMovementType.POS_RETURN_DAMAGED
+                : InventoryMovementType.POS_RETURN_EXPIRED;
+
+            const unchangedStr = toQtyString(runningStock);
+            await tx.inventoryMovement.create({
+              data: {
+                productId,
+                batchId: origBatch?.id ?? null,
+                movementType,
+                quantityDelta: '0.000',
+                stockBefore: unchangedStr,
+                stockAfter: unchangedStr,
+                referenceType: InventoryReferenceType.POS_RETURN,
+                referenceId: request.posReturnId,
+                actorUserId: request.actorUserId,
+                note:
+                  item.note ??
+                  `POS Return ${request.returnNumber}: non-sellable ${item.disposition} qty ${sliceQtyStr}`,
+              },
+            });
+
+            sliceResults.push({
+              posReturnItemId: item.posReturnItemId,
+              originalBatchId: origBatch?.id ?? null,
+              quarantineBatchId: null,
+              quantity: sliceQtyStr,
+              disposition: item.disposition,
+            });
+          }
+        }
+      }
+
+      if (product.track_batches && stockMutatedSellable) {
+        await this.syncProductSellableStockInTx(tx, productId);
+      } else if (!product.track_batches && stockMutatedSellable) {
+        await tx.product.update({
+          where: { id: productId },
+          data: { stockQty: toQtyString(runningStock) },
+        });
+      }
+
+      if (totalReturnedForProduct.gt(0)) {
+        const nextSold = Decimal.max(
+          new Decimal(0),
+          toDecimal(product.total_sold_count).minus(totalReturnedForProduct),
+        );
+        await tx.product.update({
+          where: { id: productId },
+          data: { totalSoldCount: toQtyString(nextSold) },
+        });
+      }
+    }
+
+    return sliceResults;
   }
 
   // ============================================================================

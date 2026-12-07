@@ -14,6 +14,8 @@ const BILLING_STAFF_PERMISSIONS: readonly PosPermission[] = [
   'pos:cash_movement:manage',
   'pos:held:manage',
   'pos:receipt:reprint',
+  'pos:return:read',
+  'pos:return:create',
 ];
 
 const ADMIN_POS_PERMISSIONS: readonly PosPermission[] = [
@@ -21,6 +23,10 @@ const ADMIN_POS_PERMISSIONS: readonly PosPermission[] = [
   'pos:billing:discount:override',
   'pos:billing:history:all',
   'pos:shift:read:all',
+  'pos:return:read:all',
+  'pos:return:create:any_cashier',
+  'pos:refund:override',
+  'pos:bill:void',
 ];
 
 const ROLE_PERMISSION_MAP: Record<UserRole, readonly PosPermission[]> = {

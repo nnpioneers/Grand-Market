@@ -127,6 +127,23 @@ enum PosHeldBillStatus {
   CANCELLED
 }
 
+enum PosReturnDisposition {
+  SELLABLE
+  DAMAGED
+  EXPIRED
+  QUARANTINED
+}
+
+enum PosReturnStatus {
+  COMPLETED
+}
+
+enum PosRefundStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
 enum InventoryMovementType {
   OPENING_STOCK
   PURCHASE_RESTOCK
@@ -134,6 +151,10 @@ enum InventoryMovementType {
   ONLINE_ORDER_CANCEL_RESTORE
   POS_SALE_DEDUCTION
   POS_VOID_RESTORE
+  POS_RETURN_RESTORE
+  POS_RETURN_DAMAGED
+  POS_RETURN_EXPIRED
+  POS_RETURN_QUARANTINE
   EXPIRED_WRITE_OFF
   DAMAGE_WRITE_OFF
   MANUAL_ADJUSTMENT
@@ -142,6 +163,7 @@ enum InventoryMovementType {
 enum InventoryReferenceType {
   ONLINE_ORDER
   POS_SALE
+  POS_RETURN
   BATCH_INTAKE
   ADMIN_ADJUSTMENT
 }
@@ -177,6 +199,8 @@ model User {
   cashierSales         PosSale[]              @relation("CashierPosSales")
   customerPosSales     PosSale[]              @relation("CustomerPosSales")
   posSaleStatusChanges PosSaleStatusHistory[]
+  posReturnsProcessed  PosReturn[]
+  posRefundsProcessed  PosRefund[]
   reviews              ProductReview[]
   orderStatusChanges OrderStatusHistory[]
   inventoryMovements InventoryMovement[]
@@ -332,6 +356,7 @@ model Product {
   cartItems          CartItem[]
   onlineOrderItems   OnlineOrderItem[]
   posSaleItems       PosSaleItem[]
+  posReturnItems     PosReturnItem[]
   inventoryMovements InventoryMovement[]
 
   @@index([categoryId, status])
@@ -372,8 +397,10 @@ model ProductBatch {
   updatedAt    DateTime    @updatedAt @map("updated_at")
 
   product            Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
-  allocations        BatchAllocation[]
-  inventoryMovements InventoryMovement[]
+  allocations           BatchAllocation[]
+  inventoryMovements    InventoryMovement[]
+  returnOriginalAllocs  PosReturnBatchAllocation[] @relation("ReturnedOriginalBatch")
+  returnQuarantineAllocs PosReturnBatchAllocation[] @relation("QuarantinedReturnBatch")
 
   @@unique([productId, batchNumber])
   @@index([productId, status, expiryDate])
@@ -532,6 +559,8 @@ model PosShift {
   sales         PosSale[]
   cashMovements PosCashMovement[]
   heldBills     PosHeldBill[]
+  returns       PosReturn[]
+  refunds       PosRefund[]
 
   @@index([cashierId, status])
   @@map("pos_shifts")
@@ -601,6 +630,9 @@ model PosSale {
   cashReceived   Decimal?      @map("cash_received") @db.Decimal(12, 2)
   changeGiven    Decimal?      @map("change_given") @db.Decimal(12, 2)
   status         PosSaleStatus @default(COMPLETED)
+  voidReason     String?       @map("void_reason") @db.VarChar(300)
+  voidedAt       DateTime?     @map("voided_at")
+  voidedByUserId String?       @map("voided_by_user_id") @db.Uuid
   createdAt      DateTime      @default(now()) @map("created_at")
 
   shift         PosShift               @relation(fields: [shiftId], references: [id], onDelete: Restrict)
@@ -609,6 +641,8 @@ model PosSale {
   items         PosSaleItem[]
   payments      PaymentTransaction[]
   statusHistory PosSaleStatusHistory[]
+  returns       PosReturn[]
+  refunds       PosRefund[]
 
   @@unique([cashierId, idempotencyKey])
   @@index([shiftId, createdAt])
@@ -638,6 +672,7 @@ model PosSaleItem {
   posSale          PosSale           @relation(fields: [posSaleId], references: [id], onDelete: Cascade)
   product          Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
   batchAllocations BatchAllocation[]
+  returnItems      PosReturnItem[]
 
   @@index([posSaleId])
   @@map("pos_sale_items")
@@ -657,6 +692,112 @@ model PosSaleStatusHistory {
 
   @@index([posSaleId, createdAt])
   @@map("pos_sale_status_history")
+}
+
+model PosReturn {
+  id                String          @id @default(uuid()) @db.Uuid
+  returnNumber      String          @unique @map("return_number") @db.VarChar(40)
+  idempotencyKey    String          @map("idempotency_key") @db.VarChar(100)
+  requestHash       String          @map("request_hash") @db.VarChar(64)
+  posSaleId         String          @map("pos_sale_id") @db.Uuid
+  shiftId           String?         @map("shift_id") @db.Uuid
+  processedByUserId String          @map("processed_by_user_id") @db.Uuid
+  reason            String          @db.VarChar(300)
+  subtotal          Decimal         @db.Decimal(12, 2)
+  discountAmount    Decimal         @default(0.00) @map("discount_amount") @db.Decimal(12, 2)
+  cgstAmount        Decimal         @default(0.00) @map("cgst_amount") @db.Decimal(12, 2)
+  sgstAmount        Decimal         @default(0.00) @map("sgst_amount") @db.Decimal(12, 2)
+  taxAmount         Decimal         @default(0.00) @map("tax_amount") @db.Decimal(12, 2)
+  totalRefundAmount Decimal         @map("total_refund_amount") @db.Decimal(12, 2)
+  status            PosReturnStatus @default(COMPLETED)
+  createdAt         DateTime        @default(now()) @map("created_at")
+
+  posSale     PosSale         @relation(fields: [posSaleId], references: [id], onDelete: Restrict)
+  shift       PosShift?       @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  processedBy User            @relation(fields: [processedByUserId], references: [id], onDelete: Restrict)
+  items       PosReturnItem[]
+  refund      PosRefund?
+
+  @@unique([processedByUserId, idempotencyKey])
+  @@index([posSaleId, createdAt])
+  @@index([shiftId, createdAt])
+  @@map("pos_returns")
+}
+
+model PosReturnItem {
+  id              String               @id @default(uuid()) @db.Uuid
+  posReturnId     String               @map("pos_return_id") @db.Uuid
+  posSaleItemId   String               @map("pos_sale_item_id") @db.Uuid
+  productId       String               @map("product_id") @db.Uuid
+  nameSnapshot    String               @map("name_snapshot") @db.VarChar(200)
+  unitSnapshot    String               @map("unit_snapshot") @db.VarChar(40)
+  quantity        Decimal              @db.Decimal(10, 3)
+  unitPrice       Decimal              @map("unit_price") @db.Decimal(12, 2)
+  discountAmount  Decimal              @default(0.00) @map("discount_amount") @db.Decimal(12, 2)
+  baseAmount      Decimal              @map("base_amount") @db.Decimal(12, 2)
+  cgstAmount      Decimal              @map("cgst_amount") @db.Decimal(12, 2)
+  sgstAmount      Decimal              @map("sgst_amount") @db.Decimal(12, 2)
+  taxAmount       Decimal              @map("tax_amount") @db.Decimal(12, 2)
+  lineRefundTotal Decimal              @map("line_refund_total") @db.Decimal(12, 2)
+  disposition     PosReturnDisposition
+  dispositionNote String?              @map("disposition_note") @db.VarChar(300)
+  restoredQty     Decimal              @default(0.000) @map("restored_qty") @db.Decimal(10, 3)
+  nonSellableQty  Decimal              @default(0.000) @map("non_sellable_qty") @db.Decimal(10, 3)
+  createdAt       DateTime             @default(now()) @map("created_at")
+
+  posReturn        PosReturn                  @relation(fields: [posReturnId], references: [id], onDelete: Cascade)
+  posSaleItem      PosSaleItem                @relation(fields: [posSaleItemId], references: [id], onDelete: Restrict)
+  product          Product                    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  batchAllocations PosReturnBatchAllocation[]
+
+  @@index([posReturnId])
+  @@index([posSaleItemId])
+  @@map("pos_return_items")
+}
+
+model PosReturnBatchAllocation {
+  id                String               @id @default(uuid()) @db.Uuid
+  posReturnItemId   String               @map("pos_return_item_id") @db.Uuid
+  originalBatchId   String?              @map("original_batch_id") @db.Uuid
+  quarantineBatchId String?              @map("quarantine_batch_id") @db.Uuid
+  quantity          Decimal              @db.Decimal(10, 3)
+  disposition       PosReturnDisposition
+  createdAt         DateTime             @default(now()) @map("created_at")
+
+  posReturnItem   PosReturnItem @relation(fields: [posReturnItemId], references: [id], onDelete: Cascade)
+  originalBatch   ProductBatch? @relation("ReturnedOriginalBatch", fields: [originalBatchId], references: [id], onDelete: Restrict)
+  quarantineBatch ProductBatch? @relation("QuarantinedReturnBatch", fields: [quarantineBatchId], references: [id], onDelete: SetNull)
+
+  @@index([posReturnItemId])
+  @@index([originalBatchId])
+  @@map("pos_return_batch_allocations")
+}
+
+model PosRefund {
+  id                String          @id @default(uuid()) @db.Uuid
+  refundNumber      String          @unique @map("refund_number") @db.VarChar(40)
+  posSaleId         String          @map("pos_sale_id") @db.Uuid
+  posReturnId       String?         @unique @map("pos_return_id") @db.Uuid
+  shiftId           String?         @map("shift_id") @db.Uuid
+  processedByUserId String          @map("processed_by_user_id") @db.Uuid
+  method            PaymentMethod
+  amount            Decimal         @db.Decimal(12, 2)
+  status            PosRefundStatus
+  reason            String          @db.VarChar(300)
+  gatewayReference  String?         @map("gateway_reference") @db.VarChar(120)
+  adminOverrideUsed Boolean         @default(false) @map("admin_override_used")
+  processedAt       DateTime?       @map("processed_at")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  posSale     PosSale    @relation(fields: [posSaleId], references: [id], onDelete: Restrict)
+  posReturn   PosReturn? @relation(fields: [posReturnId], references: [id], onDelete: Cascade)
+  shift       PosShift?  @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  processedBy User       @relation(fields: [processedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([posSaleId, createdAt])
+  @@index([shiftId, status])
+  @@map("pos_refunds")
 }
 
 // ============================================================================

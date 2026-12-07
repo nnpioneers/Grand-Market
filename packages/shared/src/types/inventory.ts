@@ -45,7 +45,7 @@ export interface InventoryMovementDto {
   quantityDelta: string;
   stockBefore: string;
   stockAfter: string;
-  referenceType: 'ONLINE_ORDER' | 'POS_SALE' | 'BATCH_INTAKE' | 'ADMIN_ADJUSTMENT';
+  referenceType: 'ONLINE_ORDER' | 'POS_SALE' | 'POS_RETURN' | 'BATCH_INTAKE' | 'ADMIN_ADJUSTMENT';
   referenceId: string;
   actorUserId: string | null;
   note: string | null;

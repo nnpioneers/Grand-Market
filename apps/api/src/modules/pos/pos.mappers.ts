@@ -293,6 +293,9 @@ export function toPosSaleSummaryDto(row: {
   cashReceived: Prisma.Decimal | null;
   changeGiven: Prisma.Decimal | null;
   status: PosSaleStatus;
+  voidReason?: string | null;
+  voidedAt?: Date | null;
+  voidedByUserId?: string | null;
   createdAt: Date;
   shift?: { counterName: string } | null;
   cashier?: { fullName: string } | null;
@@ -321,6 +324,9 @@ export function toPosSaleSummaryDto(row: {
     cashReceived: row.cashReceived ? toMoneyString(row.cashReceived.toString()) : null,
     changeGiven: row.changeGiven ? toMoneyString(row.changeGiven.toString()) : null,
     status: row.status,
+    voidReason: row.voidReason ?? null,
+    voidedAt: row.voidedAt ? row.voidedAt.toISOString() : null,
+    voidedByUserId: row.voidedByUserId ?? null,
     itemCount: row._count?.items ?? row.items?.length ?? 0,
     createdAt: row.createdAt.toISOString(),
   };

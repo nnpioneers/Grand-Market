@@ -7,6 +7,7 @@ export * from './types/pos';
 export * from './utils/money';
 export * from './utils/order-pricing';
 export * from './utils/pos-billing';
+export * from './utils/pos-returns';
 export * from './utils/phone';
 export * from './utils/quantity';
 export * from './schemas/common';

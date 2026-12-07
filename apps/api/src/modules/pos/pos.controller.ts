@@ -2,11 +2,13 @@ import type { Request, Response } from 'express';
 import type {
   PosHeldBillStatus,
   PosPaymentMethod,
+  PosReturnDisposition,
   PosSaleStatus,
   PosShiftStatus,
   UserRole,
 } from '@grand-market/shared';
 import { PosHeldService } from './pos.held.service';
+import { PosReturnService } from './pos.return.service';
 import { PosService } from './pos.service';
 import { PosShiftService } from './pos.shift.service';
 
@@ -15,6 +17,7 @@ export class PosController {
     private readonly posService = new PosService(),
     private readonly posShiftService = new PosShiftService(),
     private readonly posHeldService = new PosHeldService(),
+    private readonly posReturnService = new PosReturnService(),
   ) {}
 
   private getActor(req: Request): { id: string; role: UserRole } {
@@ -261,6 +264,108 @@ export class PosController {
     res.status(200).json({
       success: true,
       data: { heldBill },
+    });
+  };
+
+  public lookupSaleForReturn = async (req: Request, res: Response): Promise<void> => {
+    const invoiceNumber = String(req.query.invoiceNumber ?? '');
+    const eligibility = await this.posReturnService.lookupSaleForReturn(
+      this.getActor(req),
+      invoiceNumber,
+    );
+    res.status(200).json({
+      success: true,
+      data: { eligibility },
+    });
+  };
+
+  public getBillReturnEligibility = async (req: Request, res: Response): Promise<void> => {
+    const eligibility = await this.posReturnService.getBillReturnEligibility(
+      this.getActor(req),
+      String(req.params.id),
+    );
+    res.status(200).json({
+      success: true,
+      data: { eligibility },
+    });
+  };
+
+  public previewReturn = async (req: Request, res: Response): Promise<void> => {
+    const preview = await this.posReturnService.previewReturn(
+      this.getActor(req),
+      String(req.params.id),
+      req.body,
+    );
+    res.status(200).json({
+      success: true,
+      data: { preview },
+    });
+  };
+
+  public createReturn = async (req: Request, res: Response): Promise<void> => {
+    const result = await this.posReturnService.createReturn(
+      this.getActor(req),
+      String(req.params.id),
+      req.body,
+      req.ip,
+    );
+    res.status(result.isIdempotentReplay ? 200 : 201).json({
+      success: true,
+      data: result,
+    });
+  };
+
+  public listReturns = async (req: Request, res: Response): Promise<void> => {
+    const query = req.validatedQuery as {
+      page: number;
+      limit: number;
+      returnNumber?: string;
+      invoiceNumber?: string;
+      cashierId?: string;
+      disposition?: PosReturnDisposition;
+      fromDate?: string;
+      toDate?: string;
+    };
+    const result = await this.posReturnService.listReturns(this.getActor(req), query);
+    res.status(200).json({
+      success: true,
+      data: result.items,
+      meta: result.meta,
+    });
+  };
+
+  public getReturnById = async (req: Request, res: Response): Promise<void> => {
+    const posReturn = await this.posReturnService.getReturnById(
+      this.getActor(req),
+      String(req.params.id),
+    );
+    res.status(200).json({
+      success: true,
+      data: { posReturn },
+    });
+  };
+
+  public getRefundById = async (req: Request, res: Response): Promise<void> => {
+    const refund = await this.posReturnService.getRefundById(
+      this.getActor(req),
+      String(req.params.id),
+    );
+    res.status(200).json({
+      success: true,
+      data: { refund },
+    });
+  };
+
+  public voidBill = async (req: Request, res: Response): Promise<void> => {
+    const result = await this.posReturnService.voidBill(
+      this.getActor(req),
+      String(req.params.id),
+      req.body,
+      req.ip,
+    );
+    res.status(200).json({
+      success: true,
+      data: result,
     });
   };
 }

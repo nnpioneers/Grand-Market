@@ -10,6 +10,8 @@ import {
   type PosPaymentMethod,
   type PosPermission,
   type PosProductLookupDto,
+  type PosRefundStatus,
+  type PosReturnDisposition,
   type PosSaleStatus,
   type PosShiftStatus,
   type PosStaffSessionDto,
@@ -250,4 +252,68 @@ export function generatePosIdempotencyKey(): string {
     return `pos-${crypto.randomUUID()}`;
   }
   return `pos-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function canVoidPosBills(permissions: PosPermission[]): boolean {
+  return permissions.includes('pos:bill:void');
+}
+
+export function canOverridePosRefund(permissions: PosPermission[]): boolean {
+  return permissions.includes('pos:refund:override');
+}
+
+export function formatPosReturnDispositionLabel(
+  disposition: PosReturnDisposition,
+  posMsg: PosMessages,
+): string {
+  switch (disposition) {
+    case 'DAMAGED':
+      return posMsg.dispositionDamaged;
+    case 'EXPIRED':
+      return posMsg.dispositionExpired;
+    case 'QUARANTINED':
+      return posMsg.dispositionQuarantined;
+    case 'SELLABLE':
+    default:
+      return posMsg.dispositionSellable;
+  }
+}
+
+export function formatPosRefundStatusLabel(status: PosRefundStatus, posMsg: PosMessages): string {
+  switch (status) {
+    case 'COMPLETED':
+      return posMsg.refundStatusCompleted;
+    case 'FAILED':
+      return posMsg.refundStatusFailed;
+    case 'PENDING':
+    default:
+      return posMsg.refundStatusPending;
+  }
+}
+
+export function buildPosReturnHistoryQueryString(filters: {
+  page: number;
+  limit: number;
+  returnNumber?: string;
+  invoiceNumber?: string;
+  disposition?: PosReturnDisposition;
+  fromDate?: string;
+  toDate?: string;
+}): string {
+  const params = new URLSearchParams();
+  params.set('page', String(filters.page));
+  params.set('limit', String(filters.limit));
+  if (filters.returnNumber?.trim()) params.set('returnNumber', filters.returnNumber.trim());
+  if (filters.invoiceNumber?.trim()) params.set('invoiceNumber', filters.invoiceNumber.trim());
+  if (filters.disposition) params.set('disposition', filters.disposition);
+  if (filters.fromDate) params.set('fromDate', filters.fromDate);
+  if (filters.toDate) params.set('toDate', filters.toDate);
+  return params.toString();
+}
+
+export function generatePosReturnIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `ret-${crypto.randomUUID()}`;
+  }
+  return `ret-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }

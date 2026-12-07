@@ -5,14 +5,20 @@ import enMessages from '../../messages/en.json';
 import {
   addProductToPosDraft,
   buildPosHistoryQueryString,
+  buildPosReturnHistoryQueryString,
   buildPosShiftListQueryString,
   canAccessPosRole,
+  canOverridePosRefund,
   canViewAllPosBills,
+  canVoidPosBills,
   formatPosHeldBillStatusLabel,
   formatPosPaymentStatusLabel,
   formatPosProductName,
+  formatPosRefundStatusLabel,
+  formatPosReturnDispositionLabel,
   formatPosShiftStatusLabel,
   generatePosIdempotencyKey,
+  generatePosReturnIdempotencyKey,
   getAuthorizedPosDiscountCap,
   POS_BILLING_PAYMENT_METHODS,
   stepPosDraftLineQuantity,
@@ -154,5 +160,24 @@ describe('POS frontend billing & authorization helpers', () => {
       } as never),
       '25.00',
     );
+
+    assert.equal(canVoidPosBills(['pos:return:create']), false);
+    assert.equal(canVoidPosBills(['pos:bill:void']), true);
+    assert.equal(canOverridePosRefund(['pos:refund:override']), true);
+    assert.equal(
+      formatPosReturnDispositionLabel('QUARANTINED', posMsg),
+      posMsg.dispositionQuarantined,
+    );
+    assert.equal(formatPosRefundStatusLabel('PENDING', posMsg), posMsg.refundStatusPending);
+    assert.ok(
+      buildPosReturnHistoryQueryString({
+        page: 1,
+        limit: 10,
+        disposition: 'DAMAGED',
+        invoiceNumber: 'GM-POS',
+      }).includes('disposition=DAMAGED'),
+    );
+    const rk = generatePosReturnIdempotencyKey();
+    assert.ok(rk.startsWith('ret-'));
   });
 });

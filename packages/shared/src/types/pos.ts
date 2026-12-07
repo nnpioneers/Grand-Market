@@ -1,9 +1,14 @@
 import type {
+  BatchStatus,
   DiscountType,
+  PaymentMethod,
   PaymentStatus,
   PosCashMovementType,
   PosHeldBillStatus,
   PosPaymentMethod,
+  PosRefundStatus,
+  PosReturnDisposition,
+  PosReturnStatus,
   PosSaleStatus,
   PosShiftStatus,
   ProductType,
@@ -25,7 +30,13 @@ export type PosPermission =
   | 'pos:shift:read:all'
   | 'pos:cash_movement:manage'
   | 'pos:held:manage'
-  | 'pos:receipt:reprint';
+  | 'pos:receipt:reprint'
+  | 'pos:return:read'
+  | 'pos:return:create'
+  | 'pos:return:read:all'
+  | 'pos:return:create:any_cashier'
+  | 'pos:refund:override'
+  | 'pos:bill:void';
 
 export interface PosCashMovementDto {
   id: string;
@@ -265,6 +276,9 @@ export interface PosSaleSummaryDto {
   cashReceived: string | null;
   changeGiven: string | null;
   status: PosSaleStatus;
+  voidReason?: string | null;
+  voidedAt?: string | null;
+  voidedByUserId?: string | null;
   itemCount: number;
   createdAt: string;
 }
@@ -272,6 +286,197 @@ export interface PosSaleSummaryDto {
 export interface PosSaleDto extends PosSaleSummaryDto {
   items: PosSaleItemDto[];
   statusHistory?: PosSaleStatusHistoryDto[];
+}
+
+export interface PosReturnBatchTraceDto {
+  batchId: string;
+  batchNumber: string;
+  expiryDate: string | null;
+  batchStatus: BatchStatus;
+  allocatedQty: string;
+  returnedQty: string;
+  remainingAllocatedQty: string;
+}
+
+export interface PosSaleReturnItemEligibilityDto {
+  posSaleItemId: string;
+  productId: string;
+  barcodeSnapshot: string | null;
+  nameSnapshot: string;
+  unitSnapshot: string;
+  allowDecimalQty: boolean;
+  trackBatches: boolean;
+  unitPrice: string;
+  purchasedQty: string;
+  returnedQty: string;
+  remainingQty: string;
+  netPaidTotal: string;
+  previouslyRefundedAmount: string;
+  remainingRefundableAmount: string;
+  gstRatePercent: string;
+  isTaxInclusive: boolean;
+  batchTraces: PosReturnBatchTraceDto[];
+}
+
+export interface PosRefundDto {
+  id: string;
+  refundNumber: string;
+  posSaleId: string;
+  invoiceNumber?: string | null;
+  posReturnId: string | null;
+  returnNumber?: string | null;
+  shiftId: string | null;
+  processedByUserId: string;
+  processedByName: string | null;
+  method: PaymentMethod;
+  amount: string;
+  status: PosRefundStatus;
+  reason: string;
+  gatewayReference: string | null;
+  adminOverrideUsed: boolean;
+  processedAt: string | null;
+  createdAt: string;
+}
+
+export interface PosReturnBatchAllocationDto {
+  id: string;
+  originalBatchId: string | null;
+  originalBatchNumber: string | null;
+  quarantineBatchId: string | null;
+  quarantineBatchNumber: string | null;
+  quantity: string;
+  disposition: PosReturnDisposition;
+}
+
+export interface PosReturnItemDto {
+  id: string;
+  posSaleItemId: string;
+  productId: string;
+  nameSnapshot: string;
+  unitSnapshot: string;
+  quantity: string;
+  unitPrice: string;
+  discountAmount: string;
+  baseAmount: string;
+  cgstAmount: string;
+  sgstAmount: string;
+  taxAmount: string;
+  lineRefundTotal: string;
+  disposition: PosReturnDisposition;
+  dispositionNote: string | null;
+  restoredQty: string;
+  nonSellableQty: string;
+  batchAllocations?: PosReturnBatchAllocationDto[];
+}
+
+export interface PosReturnSummaryDto {
+  id: string;
+  returnNumber: string;
+  posSaleId: string;
+  invoiceNumber: string;
+  shiftId: string | null;
+  processedByUserId: string;
+  processedByName: string | null;
+  reason: string;
+  subtotal: string;
+  discountAmount: string;
+  cgstAmount: string;
+  sgstAmount: string;
+  taxAmount: string;
+  totalRefundAmount: string;
+  status: PosReturnStatus;
+  itemCount: number;
+  refund: PosRefundDto | null;
+  createdAt: string;
+}
+
+export interface PosReturnDto extends PosReturnSummaryDto {
+  items: PosReturnItemDto[];
+  originalPaymentMethod: PosPaymentMethod;
+  originalPaymentStatus: PaymentStatus;
+  store?: PosStoreSummaryDto;
+}
+
+export interface PosBillEligibilityDto {
+  sale: PosSaleDto;
+  isEligibleForReturn: boolean;
+  isEligibleForVoid: boolean;
+  returnIneligibilityReason: string | null;
+  voidIneligibilityReason: string | null;
+  totalRefundedAmount: string;
+  totalPendingRefundAmount: string;
+  remainingRefundableAmount: string;
+  items: PosSaleReturnItemEligibilityDto[];
+  previousReturns: PosReturnSummaryDto[];
+  refunds: PosRefundDto[];
+}
+
+export interface PosReturnItemInputDto {
+  posSaleItemId: string;
+  quantity: string;
+  disposition: PosReturnDisposition;
+  dispositionNote?: string;
+}
+
+export interface PosReturnPreviewRequestDto {
+  items: PosReturnItemInputDto[];
+  refundMethod?: Extract<PosPaymentMethod, 'CASH' | 'CARD' | 'UPI'>;
+  adminOverride?: boolean;
+}
+
+export interface PosCreateReturnRequestDto {
+  idempotencyKey: string;
+  items: PosReturnItemInputDto[];
+  reason: string;
+  refundMethod?: Extract<PosPaymentMethod, 'CASH' | 'CARD' | 'UPI'>;
+  adminOverride?: boolean;
+  confirmed: boolean;
+}
+
+export interface PosReturnPreviewLineDto {
+  posSaleItemId: string;
+  productId: string;
+  nameSnapshot: string;
+  unitSnapshot: string;
+  quantity: string;
+  unitPrice: string;
+  discountAmount: string;
+  baseAmount: string;
+  cgstAmount: string;
+  sgstAmount: string;
+  taxAmount: string;
+  lineRefundTotal: string;
+  disposition: PosReturnDisposition;
+  restoredQty: string;
+  nonSellableQty: string;
+  hasExpiryWarning: boolean;
+}
+
+export interface PosReturnPreviewDto {
+  posSaleId: string;
+  invoiceNumber: string;
+  lines: PosReturnPreviewLineDto[];
+  subtotal: string;
+  discountAmount: string;
+  cgstAmount: string;
+  sgstAmount: string;
+  taxAmount: string;
+  totalRefundAmount: string;
+  remainingRefundableBefore: string;
+  remainingRefundableAfter: string;
+  refundMethod: Extract<PosPaymentMethod, 'CASH' | 'CARD' | 'UPI'>;
+  expectedRefundStatus: PosRefundStatus;
+  requiresAdminOverride: boolean;
+  nonSellableCount: number;
+}
+
+export interface PosVoidBillRequestDto {
+  reason: string;
+}
+
+export interface PosVoidBillResponseDto {
+  bill: PosSaleDto;
+  refund: PosRefundDto | null;
 }
 
 export interface PosHeldBillDto {

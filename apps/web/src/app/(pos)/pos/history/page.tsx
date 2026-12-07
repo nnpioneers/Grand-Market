@@ -11,7 +11,15 @@ import {
   type PosSaleStatus,
   type PosSaleSummaryDto,
 } from '@grand-market/shared';
-import { ArrowLeft, ChevronLeft, ChevronRight, History, Printer, RefreshCw } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  History,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { formatOrderDateTime } from '@/lib/checkout-helpers';
 import { useLocale } from '@/lib/i18n-context';
@@ -225,13 +233,24 @@ export default function PosBillingHistoryPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Link
-                      href={`/pos/receipts/${bill.id}`}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-                    >
-                      <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{posMsg.viewReceiptLink}</span>
-                    </Link>
+                    <div className="inline-flex flex-wrap justify-end gap-1.5">
+                      <Link
+                        href={`/pos/receipts/${bill.id}`}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                      >
+                        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{posMsg.viewReceiptLink}</span>
+                      </Link>
+                      {bill.status === 'COMPLETED' && (
+                        <Link
+                          href={`/pos/returns?billId=${bill.id}`}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-amber-700/70 bg-amber-950/40 px-3 text-xs font-semibold text-amber-200 hover:bg-amber-950"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{posMsg.returnActionLink}</span>
+                        </Link>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

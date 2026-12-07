@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { PosReceiptDto, PosStaffSessionDto } from '@grand-market/shared';
+import type { PosReceiptDto, PosReturnDto, PosStaffSessionDto } from '@grand-market/shared';
 import enMessages from '../../../messages/en.json';
 import taMessages from '../../../messages/ta.json';
 import { PosBillingWorkspace } from './PosBillingWorkspace';
 import { PosHeldBillsView } from './PosHeldBillsView';
 import { PosReceiptView } from './PosReceiptView';
+import { PosReturnReceiptView } from './PosReturnReceiptView';
+import { PosReturnsWorkspace } from './PosReturnsWorkspace';
 import { PosShiftManager } from './PosShiftManager';
 
 const SAMPLE_STAFF: PosStaffSessionDto = {
@@ -208,5 +210,88 @@ describe('POS React SSR, bilingual parity & Phase 5.2 UI components checks', () 
     assert.ok(receiptHtml.includes('Sesame Oil 500ml'));
     assert.ok(receiptHtml.includes('20.00'));
     assert.ok(receiptHtml.includes(enMessages.pos.receiptPrintButton));
+
+    const returnsHtmlEn = renderToStaticMarkup(
+      React.createElement(PosReturnsWorkspace, {
+        staff: SAMPLE_STAFF,
+        locale: 'en',
+        posMsg: enMessages.pos,
+        authFetch: noopAuthFetch,
+      }),
+    );
+    assert.ok(returnsHtmlEn.includes(enMessages.pos.returnsTitle.replaceAll('&', '&amp;')));
+    assert.ok(returnsHtmlEn.includes(enMessages.pos.returnLookupButton));
+
+    const sampleReturn: PosReturnDto = {
+      id: '66666666-6666-4666-8666-666666666666',
+      returnNumber: 'GM-RET-20261207-RET123',
+      posSaleId: SAMPLE_RECEIPT.sale.id,
+      invoiceNumber: SAMPLE_RECEIPT.sale.invoiceNumber,
+      shiftId: SAMPLE_RECEIPT.sale.shiftId,
+      processedByUserId: SAMPLE_STAFF.id,
+      processedByName: SAMPLE_STAFF.fullName,
+      reason: 'Leaking oil cap',
+      subtotal: '171.43',
+      discountAmount: '0.00',
+      cgstAmount: '4.29',
+      sgstAmount: '4.28',
+      taxAmount: '8.57',
+      totalRefundAmount: '180.00',
+      status: 'COMPLETED',
+      itemCount: 1,
+      originalPaymentMethod: 'CASH',
+      originalPaymentStatus: 'PAID',
+      store: SAMPLE_STAFF.store,
+      createdAt: '2026-12-07T12:15:00.000Z',
+      refund: {
+        id: '77777777-7777-4777-8777-777777777777',
+        refundNumber: 'GM-RFN-20261207-RFN123',
+        posSaleId: SAMPLE_RECEIPT.sale.id,
+        posReturnId: '66666666-6666-4666-8666-666666666666',
+        shiftId: SAMPLE_RECEIPT.sale.shiftId,
+        processedByUserId: SAMPLE_STAFF.id,
+        processedByName: SAMPLE_STAFF.fullName,
+        method: 'CASH',
+        amount: '180.00',
+        status: 'COMPLETED',
+        reason: 'Leaking oil cap',
+        gatewayReference: null,
+        adminOverrideUsed: false,
+        processedAt: '2026-12-07T12:15:00.000Z',
+        createdAt: '2026-12-07T12:15:00.000Z',
+      },
+      items: [
+        {
+          id: '88888888-8888-4888-8888-888888888888',
+          posSaleItemId: SAMPLE_RECEIPT.sale.items[0]!.id,
+          productId: SAMPLE_RECEIPT.sale.items[0]!.productId,
+          nameSnapshot: 'Sesame Oil 500ml',
+          unitSnapshot: '500 ml',
+          quantity: '1.000',
+          unitPrice: '180.00',
+          discountAmount: '0.00',
+          baseAmount: '171.43',
+          cgstAmount: '4.29',
+          sgstAmount: '4.28',
+          taxAmount: '8.57',
+          lineRefundTotal: '180.00',
+          disposition: 'DAMAGED',
+          dispositionNote: 'Seal cracked',
+          restoredQty: '0.000',
+          nonSellableQty: '1.000',
+        },
+      ],
+    };
+
+    const returnReceiptHtmlTa = renderToStaticMarkup(
+      React.createElement(PosReturnReceiptView, {
+        posReturn: sampleReturn,
+        locale: 'ta',
+        posMsg: taMessages.pos,
+      }),
+    );
+    assert.ok(returnReceiptHtmlTa.includes('GM-RET-20261207-RET123'));
+    assert.ok(returnReceiptHtmlTa.includes(taMessages.pos.dispositionDamaged));
+    assert.ok(returnReceiptHtmlTa.includes(taMessages.pos.returnReceiptPrintButton));
   });
 });

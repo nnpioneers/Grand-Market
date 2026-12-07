@@ -364,6 +364,14 @@ export function getMovementTypeLabel(
       return msg.movementPOS_SALE_DEDUCTION;
     case 'POS_VOID_RESTORE':
       return msg.movementPOS_VOID_RESTORE;
+    case 'POS_RETURN_RESTORE':
+      return msg.movementPOS_RETURN_RESTORE;
+    case 'POS_RETURN_DAMAGED':
+      return msg.movementPOS_RETURN_DAMAGED;
+    case 'POS_RETURN_EXPIRED':
+      return msg.movementPOS_RETURN_EXPIRED;
+    case 'POS_RETURN_QUARANTINE':
+      return msg.movementPOS_RETURN_QUARANTINE;
     case 'EXPIRED_WRITE_OFF':
       return msg.movementEXPIRED_WRITE_OFF;
     case 'DAMAGE_WRITE_OFF':
@@ -387,7 +395,7 @@ export function getBatchStatusLabel(status: BatchStatus, msg: InventoryMessages)
 }
 
 export function getReferenceTypeLabel(
-  referenceType: 'ONLINE_ORDER' | 'POS_SALE' | 'BATCH_INTAKE' | 'ADMIN_ADJUSTMENT',
+  referenceType: 'ONLINE_ORDER' | 'POS_SALE' | 'POS_RETURN' | 'BATCH_INTAKE' | 'ADMIN_ADJUSTMENT',
   msg: InventoryMessages,
 ): string {
   switch (referenceType) {
@@ -395,6 +403,8 @@ export function getReferenceTypeLabel(
       return msg.refONLINE_ORDER;
     case 'POS_SALE':
       return msg.refPOS_SALE;
+    case 'POS_RETURN':
+      return msg.refPOS_RETURN;
     case 'BATCH_INTAKE':
       return msg.refBATCH_INTAKE;
     case 'ADMIN_ADJUSTMENT':
