@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { AppLocale, PublicUserDto } from '@grand-market/shared';
-import { LogOut, MapPin, Shield } from 'lucide-react';
+import { LogOut, MapPin, Package, Shield } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useLocale } from '@/lib/i18n-context';
 
@@ -149,6 +149,13 @@ export default function CustomerProfilePage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <Link
+            href="/orders"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-brand-900 hover:bg-emerald-100 sm:text-sm"
+          >
+            <Package className="h-4 w-4 text-brand-700" aria-hidden="true" />
+            <span>{t.orders.pageTitle}</span>
+          </Link>
           <Link
             href="/addresses"
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-brand-900 hover:bg-emerald-100 sm:text-sm"

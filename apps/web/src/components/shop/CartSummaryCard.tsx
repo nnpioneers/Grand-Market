@@ -8,7 +8,7 @@ import {
   type FulfillmentType,
   type StorePublicConfigDto,
 } from '@grand-market/shared';
-import { CheckCircle2, Info, ShieldCheck, Store, Truck, UserPlus } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Info, Store, Truck, UserPlus } from 'lucide-react';
 import { computeCartMrpSavings, getDeliveryThresholdProgress } from '@/lib/cart-helpers';
 import { formatStorefrontTemplate } from '@/lib/storefront-helpers';
 import type { CartMessages } from './CartItemRow';
@@ -228,28 +228,26 @@ export function CartSummaryCard({
               {cartMsg.guestCheckoutHint}
             </p>
           </>
-        ) : (
-          <div
-            className={`rounded-xl border p-3 text-xs leading-relaxed ${
-              cart.hasBlockingIssues
-                ? 'border-amber-200 bg-amber-50 text-amber-900'
-                : 'border-emerald-200 bg-emerald-50 text-brand-900'
-            }`}
-          >
+        ) : cart.hasBlockingIssues ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
             <p className="flex items-start gap-2 font-semibold">
-              {cart.hasBlockingIssues ? (
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-              ) : (
-                <ShieldCheck
-                  className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700"
-                  aria-hidden="true"
-                />
-              )}
-              <span>
-                {cart.hasBlockingIssues ? cartMsg.customerBlockedNote : cartMsg.customerReadyNote}
-              </span>
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <span>{cartMsg.customerBlockedNote}</span>
             </p>
           </div>
+        ) : (
+          <Link
+            href="/checkout"
+            aria-disabled={storeConfig?.isStoreOpen === false ? 'true' : undefined}
+            className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold shadow-xs transition ${
+              storeConfig?.isStoreOpen === false
+                ? 'pointer-events-none bg-slate-300 text-slate-600'
+                : 'bg-brand-900 text-white hover:bg-brand-800'
+            }`}
+          >
+            <span>{cartMsg.proceedToCheckout}</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
         )}
 
         <Link

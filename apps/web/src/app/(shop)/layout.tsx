@@ -146,12 +146,24 @@ function ShopShell({ children }: { children: React.ReactNode }) {
                 {t.nav.products}
               </Link>
               {isCustomer && (
-                <Link
-                  href="/addresses"
-                  className={pathname === '/addresses' ? 'text-brand-800' : 'hover:text-brand-700'}
-                >
-                  {t.nav.addresses}
-                </Link>
+                <>
+                  <Link
+                    href="/orders"
+                    className={
+                      pathname.startsWith('/orders') ? 'text-brand-800' : 'hover:text-brand-700'
+                    }
+                  >
+                    {t.nav.orders}
+                  </Link>
+                  <Link
+                    href="/addresses"
+                    className={`hidden lg:inline ${
+                      pathname === '/addresses' ? 'text-brand-800' : 'hover:text-brand-700'
+                    }`}
+                  >
+                    {t.nav.addresses}
+                  </Link>
+                </>
               )}
             </nav>
 
@@ -179,10 +191,11 @@ function ShopShell({ children }: { children: React.ReactNode }) {
             {isCustomer ? (
               <Link
                 href="/profile"
-                className="hidden min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-brand-900 transition hover:bg-emerald-100 md:inline-flex"
+                aria-label={t.nav.profile}
+                className="hidden min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-sm font-semibold text-brand-900 transition hover:bg-emerald-100 md:inline-flex lg:px-3"
               >
                 <User className="h-4 w-4 text-brand-700" aria-hidden="true" />
-                <span className="max-w-[120px] truncate">{user.fullName}</span>
+                <span className="hidden max-w-[110px] truncate lg:inline">{user.fullName}</span>
               </Link>
             ) : (
               <Link
@@ -247,11 +260,18 @@ function ShopShell({ children }: { children: React.ReactNode }) {
                 </li>
               )}
               {isCustomer && (
-                <li>
-                  <Link href="/addresses" className="hover:text-brand-800 hover:underline">
-                    {t.nav.addresses}
-                  </Link>
-                </li>
+                <>
+                  <li>
+                    <Link href="/orders" className="hover:text-brand-800 hover:underline">
+                      {t.orders.pageTitle}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/addresses" className="hover:text-brand-800 hover:underline">
+                      {t.nav.addresses}
+                    </Link>
+                  </li>
+                </>
               )}
             </ul>
           </div>
@@ -312,10 +332,15 @@ function ShopShell({ children }: { children: React.ReactNode }) {
           </span>
           <span className="max-w-full truncate">{t.nav.cart}</span>
         </Link>
-        <span className="flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] text-slate-400 sm:text-[11px]">
+        <Link
+          href={isCustomer ? '/orders' : '/login?redirect=%2Forders'}
+          className={`flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold sm:text-[11px] ${
+            pathname.startsWith('/orders') ? 'text-brand-800' : 'text-slate-600'
+          }`}
+        >
           <Package className="h-5 w-5 shrink-0" aria-hidden="true" />
           <span className="max-w-full truncate">{t.nav.orders}</span>
-        </span>
+        </Link>
         <Link
           href={accountHref}
           className="flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold text-slate-700 hover:text-brand-800 sm:text-[11px]"
