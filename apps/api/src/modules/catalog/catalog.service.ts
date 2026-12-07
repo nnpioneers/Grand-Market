@@ -22,7 +22,7 @@ function slugifyText(input: string): string {
   return base || `item-${Date.now()}`;
 }
 
-const PUBLIC_PRODUCT_SELECT = {
+export const PUBLIC_PRODUCT_SELECT = {
   id: true,
   categoryId: true,
   category: {
@@ -79,7 +79,9 @@ const ADMIN_PRODUCT_SELECT = {
   updatedAt: true,
 } satisfies Prisma.ProductSelect;
 
-type SelectedPublicProduct = Prisma.ProductGetPayload<{ select: typeof PUBLIC_PRODUCT_SELECT }>;
+export type SelectedPublicProduct = Prisma.ProductGetPayload<{
+  select: typeof PUBLIC_PRODUCT_SELECT;
+}>;
 type SelectedAdminProduct = Prisma.ProductGetPayload<{ select: typeof ADMIN_PRODUCT_SELECT }>;
 
 function toCategoryDto(row: {
@@ -114,7 +116,7 @@ function toCategoryDto(row: {
   };
 }
 
-function toPublicProductDto(row: SelectedPublicProduct): PublicProductDto {
+export function toPublicProductDto(row: SelectedPublicProduct): PublicProductDto {
   const stockNum = Number(row.stockQty.toString());
   return {
     id: row.id,
