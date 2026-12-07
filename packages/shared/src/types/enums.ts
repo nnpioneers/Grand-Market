@@ -50,6 +50,15 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export const POS_SALE_STATUSES = ['COMPLETED', 'VOIDED', 'REFUNDED'] as const;
 export type PosSaleStatus = (typeof POS_SALE_STATUSES)[number];
 
+export const POS_SHIFT_STATUSES = ['OPEN', 'CLOSED'] as const;
+export type PosShiftStatus = (typeof POS_SHIFT_STATUSES)[number];
+
+export const DISCOUNT_TYPES = ['NONE', 'FLAT', 'PERCENT'] as const;
+export type DiscountType = (typeof DISCOUNT_TYPES)[number];
+
+export const POS_PAYMENT_METHODS = ['CASH', 'CARD', 'UPI', 'SPLIT'] as const;
+export type PosPaymentMethod = (typeof POS_PAYMENT_METHODS)[number];
+
 export const INVENTORY_MOVEMENT_TYPES = [
   'OPENING_STOCK',
   'PURCHASE_RESTOCK',

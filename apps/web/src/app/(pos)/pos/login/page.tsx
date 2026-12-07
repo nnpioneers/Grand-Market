@@ -4,10 +4,13 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ScanBarcode } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { useLocale } from '@/lib/i18n-context';
 
 export default function PosLoginPage() {
   const router = useRouter();
+  const { t } = useLocale();
   const { loginPos } = useAuth();
+  const posMsg = t.pos;
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -22,12 +25,12 @@ export default function PosLoginPage() {
     try {
       const res = await loginPos({ identifier, password });
       if (!res.success) {
-        setError(res.error?.message ?? 'Staff authentication failed');
+        setError(res.error?.message ?? posMsg.loginError);
         return;
       }
       router.push('/pos');
     } catch {
-      setError('Cannot reach authentication service');
+      setError(posMsg.networkError);
     } finally {
       setSubmitting(false);
     }
@@ -39,10 +42,8 @@ export default function PosLoginPage() {
         <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600/20 text-brand-500">
           <ScanBarcode className="h-5 w-5" aria-hidden="true" />
         </div>
-        <h1 className="text-xl font-bold text-white sm:text-2xl">POS Staff Sign In</h1>
-        <p className="text-xs text-slate-400 sm:text-sm">
-          Authorized billing cashiers and store administrators only.
-        </p>
+        <h1 className="text-xl font-bold text-white sm:text-2xl">{posMsg.loginTitle}</h1>
+        <p className="text-xs text-slate-400 sm:text-sm">{posMsg.loginSubtitle}</p>
       </div>
 
       {error && (
@@ -57,7 +58,7 @@ export default function PosLoginPage() {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1">
           <label htmlFor="pos-id" className="block text-xs font-semibold text-slate-300 sm:text-sm">
-            Staff Email or Mobile
+            {posMsg.loginIdentifier}
           </label>
           <input
             id="pos-id"
@@ -72,7 +73,7 @@ export default function PosLoginPage() {
 
         <div className="space-y-1">
           <label htmlFor="pos-pw" className="block text-xs font-semibold text-slate-300 sm:text-sm">
-            Password
+            {posMsg.loginPassword}
           </label>
           <input
             id="pos-pw"
@@ -90,7 +91,7 @@ export default function PosLoginPage() {
           disabled={submitting}
           className="min-h-[44px] w-full rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:opacity-60"
         >
-          {submitting ? 'Signing in...' : 'Open POS Portal'}
+          {submitting ? posMsg.loggingIn : posMsg.loginButton}
         </button>
       </form>
     </div>

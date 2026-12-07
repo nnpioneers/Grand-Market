@@ -1,46 +1,66 @@
 import { Router } from 'express';
 import { UserRole } from '@prisma/client';
-import { prisma } from '../../config/prisma';
+import {
+  posBillingHistoryQuerySchema,
+  posBillPreviewSchema,
+  posProductLookupQuerySchema,
+  posProductSearchQuerySchema,
+} from '@grand-market/shared';
 import { authenticate, requireRole } from '../../middlewares/auth.middleware';
-import { AppError } from '../../utils/app-error';
+import {
+  validateBody,
+  validateQuery,
+  validateUuidParam,
+} from '../../middlewares/validate.middleware';
 import { asyncHandler } from '../../utils/async-handler';
+import { PosController } from './pos.controller';
+import { requirePosPermission } from './pos.permissions';
 
 export function createPosRouter(): Router {
   const router = Router();
+  const controller = new PosController();
 
   router.use(authenticate(), requireRole(UserRole.BILLING_STAFF, UserRole.ADMIN));
 
   router.get(
     '/session',
-    asyncHandler(async (req, res) => {
-      const staff = await prisma.user.findUnique({
-        where: { id: req.user!.id },
-        select: {
-          id: true,
-          fullName: true,
-          email: true,
-          phone: true,
-          role: true,
-          isActive: true,
-          employeeProfile: {
-            select: {
-              employeeCode: true,
-              designation: true,
-              assignedCounter: true,
-            },
-          },
-        },
-      });
+    requirePosPermission('pos:session:read'),
+    asyncHandler(controller.getSession),
+  );
 
-      if (!staff) {
-        throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff record not found');
-      }
+  router.get(
+    '/products/lookup',
+    requirePosPermission('pos:catalog:read'),
+    validateQuery(posProductLookupQuerySchema),
+    asyncHandler(controller.lookupProduct),
+  );
 
-      res.status(200).json({
-        success: true,
-        data: { staff },
-      });
-    }),
+  router.get(
+    '/products',
+    requirePosPermission('pos:catalog:read'),
+    validateQuery(posProductSearchQuerySchema),
+    asyncHandler(controller.searchProducts),
+  );
+
+  router.post(
+    '/bills/preview',
+    requirePosPermission('pos:billing:preview'),
+    validateBody(posBillPreviewSchema),
+    asyncHandler(controller.previewBill),
+  );
+
+  router.get(
+    '/bills',
+    requirePosPermission('pos:billing:history:own'),
+    validateQuery(posBillingHistoryQuerySchema),
+    asyncHandler(controller.listBills),
+  );
+
+  router.get(
+    '/bills/:id',
+    requirePosPermission('pos:billing:history:own'),
+    validateUuidParam('id', 'POS Bill ID'),
+    asyncHandler(controller.getBillById),
   );
 
   return router;
